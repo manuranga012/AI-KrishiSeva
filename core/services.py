@@ -23,6 +23,7 @@ from .models import (
     EquipmentItem,
     EquipmentOrder,
     FarmerWithdrawal,
+    Notification,
     RewardPointLedger,
     Transaction,
     User,
@@ -33,8 +34,52 @@ from .realtime import event_bus
 from .security import validate_utr_number
 
 
+def create_notification(
+    user: User,
+    title: str,
+    message: str,
+    category: str = Notification.Category.BID,
+    link_tab: str = "",
+) -> Notification:
+    notif = Notification.objects.create(
+        user=user,
+        title=title[:120],
+        message=message[:320],
+        category=category,
+        link_tab=link_tab[:40],
+    )
+    event_bus.publish(
+        "notification",
+        {
+            "id": notif.id,
+            "title": notif.title,
+            "message": notif.message,
+            "category": notif.category,
+            "link_tab": notif.link_tab,
+            "created_at": notif.created_at.isoformat(),
+        },
+        user_ids=[user.id],
+    )
+    return notif
+
+
+def notify_admins(title: str, message: str, category: str = Notification.Category.ADMIN, link_tab: str = "") -> None:
+    for admin_user in User.objects.filter(role=User.Role.ADMIN, is_active=True, is_suspended=False):
+        create_notification(admin_user, title, message, category=category, link_tab=link_tab)
+
+
+@transaction.atomic
 def award_points(user: User, points: int, reason: str, reference_code: str = "") -> RewardPointLedger:
-    """Credits or debits non-cash loyalty points."""
+    """Credits or debits non-cash loyalty points idempotently for positive reference_code awards."""
+    User.objects.select_for_update().get(id=user.id)
+    if points > 0 and reference_code:
+        existing = RewardPointLedger.objects.filter(
+            user=user, reference_code=reference_code, points_delta__gt=0
+        ).first()
+        if existing:
+            return existing
+    if points < 0 and (user.reward_points_balance + points) < 0:
+        raise ValueError("Insufficient loyalty reward points.")
     return RewardPointLedger.objects.create(
         user=user,
         points_delta=points,
@@ -84,6 +129,8 @@ def serialize_bid(bid: Bid) -> dict:
         "buyer_name": bid.buyer.business_name or bid.buyer.full_name or bid.buyer.username,
         "buyer_verified": bid.buyer.aadhaar_verified,
         "amount": float(bid.amount),
+        "quantity_requested": float(bid.quantity_requested or bid.listing.quantity),
+        "delivery_terms": bid.delivery_terms,
         "status": bid.status,
         "note": bid.note,
         "created_at": bid.created_at.isoformat(),
@@ -121,35 +168,74 @@ def serialize_transaction(tx: Transaction) -> dict:
 
 
 @transaction.atomic
-def place_live_bid(listing_id: int, buyer: User, amount: Decimal, note: str = "") -> Bid:
+def place_live_bid(
+    listing_id: int,
+    buyer: User,
+    amount: Decimal,
+    note: str = "",
+    quantity_requested: Optional[Decimal] = None,
+    delivery_terms: str = "",
+) -> Bid:
     listing = CropListing.objects.select_for_update().get(id=listing_id)
     if listing.status != CropListing.Status.OPEN:
         raise ValueError("Bidding is closed for this crop listing.")
-    if amount < listing.min_price:
+    if amount <= Decimal("0") or amount < listing.min_price:
         raise ValueError(f"Bid must be at least the minimum reserve price of INR {listing.min_price}.")
     if amount <= listing.current_highest_bid:
         raise ValueError(f"Bid must exceed the current highest bid of INR {listing.current_highest_bid}.")
 
-    # Mark previous active bids as outbid
+    qty_req = quantity_requested if quantity_requested is not None else listing.quantity
+    if qty_req <= Decimal("0") or qty_req > listing.quantity:
+        raise ValueError(f"Bid quantity must be between 0.1 and {listing.quantity} {listing.unit}.")
+
+    # Capture previous highest active buyers before marking outbid
+    outbid_buyers = list(
+        User.objects.filter(
+            id__in=listing.bids.filter(status=Bid.Status.ACTIVE)
+            .exclude(buyer=buyer)
+            .values_list("buyer_id", flat=True)
+        )
+    )
     listing.bids.filter(status=Bid.Status.ACTIVE).update(status=Bid.Status.OUTBID)
 
     bid = Bid.objects.create(
         listing=listing,
         buyer=buyer,
         amount=amount,
+        quantity_requested=qty_req,
+        delivery_terms=(delivery_terms or "")[:160],
         status=Bid.Status.ACTIVE,
         note=note[:200],
     )
     listing.current_highest_bid = amount
     listing.save(update_fields=["current_highest_bid", "updated_at"])
 
+    # Create DB notifications
+    buyer_label = buyer.business_name or buyer.full_name or buyer.username
+    create_notification(
+        listing.farmer,
+        f"New Bid on {listing.crop_name}",
+        f"{buyer_label} bid INR {amount} for {qty_req} {listing.unit}.",
+        category=Notification.Category.BID,
+        link_tab="tabListings",
+    )
+    for prev_buyer in outbid_buyers:
+        create_notification(
+            prev_buyer,
+            f"Outbid on {listing.crop_name}",
+            f"Another buyer placed a higher bid of INR {amount}. Raise your bid to stay on top.",
+            category=Notification.Category.BID,
+            link_tab="tabMarket",
+        )
+
+    # Sanitized public market event (no PII, phone, Aadhaar, UTR, or screenshots)
     payload = {
         "listing_id": listing.id,
         "crop_name": listing.crop_name,
         "current_highest_bid": float(amount),
         "bid": serialize_bid(bid),
     }
-    event_bus.publish("bid_placed", payload)
+    event_bus.publish("bid_placed", payload, public=True)
     return bid
 
 
@@ -162,12 +248,17 @@ def accept_bid(bid_id: int, farmer: User) -> Transaction:
         raise PermissionError("You can only accept bids on your own listings.")
     if listing.status != CropListing.Status.OPEN:
         raise ValueError("Listing is no longer open.")
+    if Transaction.objects.filter(listing=listing).exists():
+        raise ValueError("A transaction already exists for this listing.")
     if bid.status not in (Bid.Status.ACTIVE, Bid.Status.OUTBID):
         raise ValueError("Selected bid cannot be accepted.")
 
     bid.status = Bid.Status.ACCEPTED
     bid.save(update_fields=["status"])
 
+    other_buyer_ids = list(
+        listing.bids.exclude(id=bid.id).exclude(buyer_id=bid.buyer_id).values_list("buyer_id", flat=True).distinct()
+    )
     listing.bids.exclude(id=bid.id).update(status=Bid.Status.REJECTED)
     listing.status = CropListing.Status.ACCEPTED
     listing.current_highest_bid = bid.amount
@@ -184,6 +275,30 @@ def accept_bid(bid_id: int, farmer: User) -> Transaction:
         receipt_number=receipt_number,
     )
 
+    create_notification(
+        bid.buyer,
+        f"Bid Accepted: {listing.crop_name}",
+        f"Farmer accepted your INR {tx.amount} bid ({tx.receipt_number}). Submit Payment Screenshot & UTR now.",
+        category=Notification.Category.PAYMENT,
+        link_tab="tabWonDeals",
+    )
+    for other_id in other_buyer_ids:
+        other_user = User.objects.filter(id=other_id).first()
+        if other_user:
+            create_notification(
+                other_user,
+                f"Auction Closed: {listing.crop_name}",
+                f"Farmer accepted another offer on {listing.crop_name}.",
+                category=Notification.Category.BID,
+                link_tab="tabMarket",
+            )
+    notify_admins(
+        f"Deal Accepted ({tx.receipt_number})",
+        f"{listing.crop_name} accepted for INR {tx.amount}. Awaiting buyer UTR proof.",
+        category=Notification.Category.ADMIN,
+        link_tab="tabAudit",
+    )
+
     event_bus.publish(
         "bid_accepted",
         {
@@ -194,6 +309,8 @@ def accept_bid(bid_id: int, farmer: User) -> Transaction:
             "amount": float(tx.amount),
             "transaction": serialize_transaction(tx),
         },
+        user_ids=[farmer.id, bid.buyer_id],
+        roles=[User.Role.ADMIN],
     )
     return tx
 
@@ -229,6 +346,7 @@ def reject_bid(bid_id: int, farmer: User) -> Bid:
             "bid_id": bid.id,
             "current_highest_bid": float(listing.current_highest_bid),
         },
+        public=True,
     )
     return bid
 
@@ -302,9 +420,25 @@ def submit_payment_proof(
     tx.admin_notes = ""
     tx.save()
 
+    create_notification(
+        tx.farmer,
+        f"Payment Proof Submitted ({tx.receipt_number})",
+        f"Buyer submitted UTR {cleaned_utr} and payment screenshot for INR {tx.amount}. Awaiting Admin audit.",
+        category=Notification.Category.PAYMENT,
+        link_tab="tabSales",
+    )
+    notify_admins(
+        f"UTR Audit Pending ({tx.receipt_number})",
+        f"Buyer submitted UTR {cleaned_utr} (INR {tx.amount}) for {tx.listing.crop_name}.",
+        category=Notification.Category.ADMIN,
+        link_tab="tabAudit",
+    )
+
     event_bus.publish(
         "payment_proof_submitted",
         {"transaction": serialize_transaction(tx)},
+        user_ids=[tx.farmer_id, tx.buyer_id],
+        roles=[User.Role.ADMIN],
     )
     return tx
 
@@ -347,7 +481,26 @@ def admin_verify_payment_proof(
             f"Verified direct purchase ({tx.receipt_number})",
             reference_code=tx.receipt_number,
         )
-        event_bus.publish("payment_verified", {"transaction": serialize_transaction(tx)})
+        create_notification(
+            tx.farmer,
+            f"Payment Verified ({tx.receipt_number})",
+            f"INR {tx.amount} is unlocked for withdrawal and +150 loyalty points credited!",
+            category=Notification.Category.REWARD,
+            link_tab="tabSales",
+        )
+        create_notification(
+            tx.buyer,
+            f"Payment Approved ({tx.receipt_number})",
+            f"Your UTR {tx.utr_number} was verified. +50 loyalty points credited & invoice ready.",
+            category=Notification.Category.PAYMENT,
+            link_tab="tabWonDeals",
+        )
+        event_bus.publish(
+            "payment_verified",
+            {"transaction": serialize_transaction(tx)},
+            user_ids=[tx.farmer_id, tx.buyer_id],
+            roles=[User.Role.ADMIN],
+        )
         return tx
 
     if decision == "reject":
@@ -369,7 +522,19 @@ def admin_verify_payment_proof(
         tx.verified_by = admin_user
         tx.admin_notes = notes or "UTR / screenshot could not be matched. Please re-upload clear proof."
         tx.save()
-        event_bus.publish("payment_rejected", {"transaction": serialize_transaction(tx)})
+        create_notification(
+            tx.buyer,
+            f"Payment Proof Rejected ({tx.receipt_number})",
+            tx.admin_notes,
+            category=Notification.Category.PAYMENT,
+            link_tab="tabWonDeals",
+        )
+        event_bus.publish(
+            "payment_rejected",
+            {"transaction": serialize_transaction(tx)},
+            user_ids=[tx.farmer_id, tx.buyer_id],
+            roles=[User.Role.ADMIN],
+        )
         return tx
 
     raise ValueError("Decision must be 'verify' or 'reject'.")
@@ -379,18 +544,28 @@ def admin_verify_payment_proof(
 def wallet_topup(buyer: User, amount: Decimal, gateway_ref: Optional[str] = None) -> WalletTransaction:
     if amount <= Decimal("0") or amount > Decimal("500000"):
         raise ValueError("Top-up amount must be between INR 1 and INR 5,00,000.")
+    ref = (gateway_ref or "").strip() or f"SBX-SIM-{uuid.uuid4().hex[:8].upper()}"
+    if WalletTransaction.objects.filter(reference_code=ref).exists():
+        raise ValueError("Duplicate payment reference detected.")
     wallet = Wallet.objects.select_for_update().get_or_create(buyer=buyer)[0]
     wallet.balance += amount
     wallet.save(update_fields=["balance", "updated_at"])
-    ref = gateway_ref or f"SBX-PAY-{uuid.uuid4().hex[:8].upper()}"
-    return WalletTransaction.objects.create(
+    entry = WalletTransaction.objects.create(
         wallet=wallet,
         tx_type=WalletTransaction.TxType.TOPUP,
         amount=amount,
         reference_code=ref,
-        description="Sandbox Payment Gateway Top-Up",
+        description="Simulated Sandbox Payment Gateway Top-Up (Demo Only)",
         status="completed",
     )
+    create_notification(
+        buyer,
+        "Sandbox Wallet Top-Up",
+        f"Simulated INR {amount} added to prepaid wallet ({ref}).",
+        category=Notification.Category.WALLET,
+        link_tab="tabWallet",
+    )
+    return entry
 
 
 @transaction.atomic
@@ -400,7 +575,7 @@ def wallet_refund(buyer: User, amount: Decimal, reason: str = "Refund processed"
     wallet = Wallet.objects.select_for_update().get_or_create(buyer=buyer)[0]
     wallet.balance += amount
     wallet.save(update_fields=["balance", "updated_at"])
-    return WalletTransaction.objects.create(
+    entry = WalletTransaction.objects.create(
         wallet=wallet,
         tx_type=WalletTransaction.TxType.REFUND,
         amount=amount,
@@ -408,6 +583,14 @@ def wallet_refund(buyer: User, amount: Decimal, reason: str = "Refund processed"
         description=reason[:250],
         status="completed",
     )
+    create_notification(
+        buyer,
+        "Wallet Refund Credited",
+        f"INR {amount} refunded to your prepaid wallet: {reason[:120]}",
+        category=Notification.Category.WALLET,
+        link_tab="tabWallet",
+    )
+    return entry
 
 
 @transaction.atomic
@@ -563,5 +746,17 @@ def request_farmer_withdrawal(
         reference_code=ref,
         status=FarmerWithdrawal.Status.COMPLETED,
     )
-    event_bus.publish("farmer_withdrawal", {"withdrawal": serialize_withdrawal(withdrawal)})
+    create_notification(
+        locked_farmer,
+        f"Payout Processed ({ref})",
+        f"INR {amount} sent to {destination_label}.",
+        category=Notification.Category.WALLET,
+        link_tab="tabSales",
+    )
+    event_bus.publish(
+        "farmer_withdrawal",
+        {"withdrawal": serialize_withdrawal(withdrawal)},
+        user_ids=[locked_farmer.id],
+        roles=[User.Role.ADMIN],
+    )
     return withdrawal

@@ -4,7 +4,7 @@ Supports both Django Session cookies (dashboards) and HS256 Bearer JWT (API clie
 """
 
 import json
-import random
+import secrets
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -13,7 +13,6 @@ from django.contrib.auth import authenticate, login, logout
 from django.db.models import Count, Q, Sum
 from django.http import JsonResponse, StreamingHttpResponse
 from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods
 
 from ai_ml.ai_agent import generate_ai_reply
@@ -25,7 +24,9 @@ from .models import (
     CropListing,
     EquipmentItem,
     EquipmentOrder,
+    FarmerWithdrawal,
     MarketPriceRecord,
+    Notification,
     OTPChallenge,
     RewardPointLedger,
     Transaction,
@@ -45,11 +46,14 @@ from .security import (
     validate_mobile,
 )
 from .services import (
+    _validate_image_file,
     accept_bid,
     admin_verify_payment_proof,
     award_points,
+    create_notification,
     get_farmer_earnings_summary,
     get_or_create_wallet,
+    notify_admins,
     place_live_bid,
     purchase_equipment,
     reject_bid,
@@ -101,7 +105,6 @@ def _serialize_user(user: User) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 def api_request_otp(request):
     """
@@ -158,7 +161,20 @@ def api_request_otp(request):
     else:
         return JsonResponse({"error": "Invalid auth mode. Use 'login' or 'register'."}, status=400)
 
-    otp_code = f"{random.randint(100000, 999999)}"
+    # Rate-limit OTP requests (max 5 per 10 minutes per mobile)
+    recent_otps = OTPChallenge.objects.filter(
+        mobile=mobile, created_at__gte=timezone.now() - timedelta(minutes=10)
+    ).count()
+    if recent_otps >= 5:
+        return JsonResponse(
+            {"error": "Too many OTP requests. Please wait a few minutes before retrying."},
+            status=429,
+        )
+
+    # Invalidate older unused challenges for this mobile & role
+    OTPChallenge.objects.filter(mobile=mobile, role=role, is_used=False).update(is_used=True)
+
+    otp_code = f"{secrets.randbelow(900000) + 100000}"
     challenge = OTPChallenge.objects.create(
         mobile=mobile,
         aadhaar_hash=aadhaar_digest,
@@ -173,14 +189,18 @@ def api_request_otp(request):
         "mobile": mobile,
         "masked_aadhaar": f"XXXX-XXXX-{cleaned_aadhaar[-4:]}",
         "verhoeff_checksum_valid": verhoeff_ok,
-        "message": "OTP generated successfully.",
+        "is_simulated_otp": settings.SANDBOX_MODE,
+        "message": (
+            "Demo sandbox OTP generated (no external SMS gateway connected)."
+            if settings.SANDBOX_MODE
+            else "OTP sent to your registered mobile number."
+        ),
     }
     if settings.SANDBOX_MODE:
         resp["sandbox_otp"] = otp_code
     return JsonResponse(resp)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 def api_verify_otp(request):
     """
@@ -256,9 +276,28 @@ def api_verify_otp(request):
         created = True
         if role == User.Role.FARMER:
             award_points(user, 100, "Free Farmer Registration Welcome Bonus", f"REG-{user.id}")
+            create_notification(
+                user,
+                "Welcome to AI-KrishiSeva!",
+                "Free farmer registration complete. +100 loyalty points credited.",
+                category=Notification.Category.REWARD,
+                link_tab="tabEquipment",
+            )
         else:
             get_or_create_wallet(user)
             award_points(user, 50, "Buyer Aadhaar KYC Verification Bonus", f"REG-{user.id}")
+            create_notification(
+                user,
+                "Buyer KYC Verified",
+                "Welcome to AI-KrishiSeva! +50 loyalty points credited.",
+                category=Notification.Category.REWARD,
+            )
+        notify_admins(
+            f"New {role.title()} Registered",
+            f"{full_name} ({user.masked_aadhaar}) joined the platform.",
+            category=Notification.Category.ADMIN,
+            link_tab="tabUsers",
+        )
     else:
         if not user or user.aadhaar_hash != aadhaar_digest:
             return JsonResponse({"error": "Account or Aadhaar mismatch."}, status=401)
@@ -278,7 +317,6 @@ def api_verify_otp(request):
     )
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 def api_admin_login(request):
     """Dedicated Admin login using username/email and password."""
@@ -300,7 +338,6 @@ def api_admin_login(request):
     )
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 def api_logout(request):
     logout(request)
@@ -320,7 +357,6 @@ def api_me(request):
 # ---------------------------------------------------------------------------
 
 
-@csrf_exempt
 @require_http_methods(["GET", "POST"])
 def api_listings(request):
     if request.method == "GET":
@@ -383,6 +419,12 @@ def api_listings(request):
     if grade not in dict(CropListing.Grade.choices):
         grade = CropListing.Grade.A
 
+    if photo:
+        try:
+            _validate_image_file(photo)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+
     listing = CropListing.objects.create(
         farmer=user,
         crop_name=crop_name,
@@ -397,8 +439,15 @@ def api_listings(request):
         photo=photo,
     )
     award_points(user, 25, f"Listed {listing.crop_name} ({listing.quantity} {listing.unit})", f"LST-{listing.id}")
+    create_notification(
+        user,
+        f"Crop Listed: {listing.crop_name}",
+        f"Your lot ({listing.quantity} {listing.unit}) is live for bidding. +25 loyalty points credited.",
+        category=Notification.Category.REWARD,
+        link_tab="tabListings",
+    )
     payload = serialize_listing(listing)
-    event_bus.publish("listing_created", {"listing": payload})
+    event_bus.publish("listing_created", {"listing": payload}, public=True)
     return JsonResponse({"listing": payload, "points_awarded": 25}, status=201)
 
 
@@ -416,18 +465,26 @@ def api_listing_detail(request, listing_id: int):
 # ---------------------------------------------------------------------------
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.BUYER)
 def api_place_bid(request, listing_id: int):
     data = _json_body(request)
     try:
         amount = Decimal(str(data.get("amount", "0")))
+        qty_raw = data.get("quantity_requested")
+        qty_req = Decimal(str(qty_raw)) if qty_raw not in (None, "") else None
     except InvalidOperation:
-        return JsonResponse({"error": "Invalid bid amount."}, status=400)
+        return JsonResponse({"error": "Invalid bid amount or quantity."}, status=400)
 
     try:
-        bid = place_live_bid(listing_id, request.api_user, amount, note=data.get("note", ""))
+        bid = place_live_bid(
+            listing_id,
+            request.api_user,
+            amount,
+            note=data.get("note", ""),
+            quantity_requested=qty_req,
+            delivery_terms=data.get("delivery_terms", ""),
+        )
     except CropListing.DoesNotExist:
         return JsonResponse({"error": "Listing not found."}, status=404)
     except ValueError as exc:
@@ -436,7 +493,6 @@ def api_place_bid(request, listing_id: int):
     return JsonResponse({"bid": serialize_bid(bid)}, status=201)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.FARMER)
 def api_accept_bid(request, bid_id: int):
@@ -452,7 +508,6 @@ def api_accept_bid(request, bid_id: int):
     return JsonResponse({"transaction": serialize_transaction(tx)})
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.FARMER)
 def api_reject_bid(request, bid_id: int):
@@ -470,14 +525,20 @@ def api_reject_bid(request, bid_id: int):
 
 @require_GET
 def api_events_stream(request):
-    """Real-time SSE endpoint streaming live bids, acceptances, and UTR verification alerts."""
-    q = event_bus.subscribe()
+    """Authenticated, user/role-scoped real-time SSE stream for live bidding & notifications."""
+    user = get_request_user(request)
+    if not user:
+        return JsonResponse({"error": "Authentication required for live stream."}, status=401)
+    if user.is_suspended:
+        return JsonResponse({"error": "Account suspended."}, status=403)
+
+    sub = event_bus.subscribe(user_id=user.id, role=user.role)
 
     def generator():
         try:
-            yield from event_bus.stream_events(q)
+            yield from event_bus.stream_events(sub)
         finally:
-            event_bus.unsubscribe(q)
+            event_bus.unsubscribe(sub)
 
     response = StreamingHttpResponse(generator(), content_type="text/event-stream")
     response["Cache-Control"] = "no-cache"
@@ -507,7 +568,6 @@ def api_transactions(request):
     return JsonResponse({"transactions": [serialize_transaction(tx) for tx in qs[:100]]})
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.BUYER)
 def api_submit_payment_proof(request, tx_id: int):
@@ -539,7 +599,6 @@ def api_submit_payment_proof(request, tx_id: int):
     return JsonResponse({"transaction": serialize_transaction(tx)})
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.ADMIN)
 def api_admin_verify_payment(request, tx_id: int):
@@ -581,7 +640,6 @@ def api_wallet(request):
     return JsonResponse({"balance": float(wallet.balance), "transactions": entries})
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.BUYER)
 def api_wallet_topup(request):
@@ -607,7 +665,6 @@ def api_wallet_topup(request):
     )
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.ADMIN)
 def api_admin_wallet_refund(request):
@@ -653,7 +710,6 @@ def api_rewards(request):
     )
 
 
-@csrf_exempt
 @require_http_methods(["GET", "POST"])
 def api_equipment(request):
     if request.method == "GET":
@@ -684,6 +740,7 @@ def api_equipment(request):
                         ),
                         "max_points_redeemable": i.max_points_redeemable,
                         "stock": i.stock,
+                        "image_url": i.image.url if i.image else "",
                     }
                     for i in items
                 ]
@@ -693,7 +750,12 @@ def api_equipment(request):
     user = get_request_user(request)
     if not user or user.role != User.Role.ADMIN:
         return JsonResponse({"error": "Admin access required."}, status=403)
-    data = _json_body(request)
+    if request.content_type and "multipart/form-data" in request.content_type:
+        data = request.POST
+        image_file = request.FILES.get("image")
+    else:
+        data = _json_body(request)
+        image_file = None
     try:
         item = EquipmentItem.objects.create(
             name=(data.get("name") or "").strip(),
@@ -706,13 +768,13 @@ def api_equipment(request):
             exclusive_tag=(data.get("exclusive_tag") or "Verified Farmer Exclusive").strip(),
             max_points_redeemable=max(0, int(data.get("max_points_redeemable", 100))),
             stock=max(0, int(data.get("stock", 50))),
+            image=image_file,
         )
     except Exception as exc:
         return JsonResponse({"error": f"Invalid equipment data: {exc}"}, status=400)
     return JsonResponse({"id": item.id, "name": item.name}, status=201)
 
 
-@csrf_exempt
 @require_http_methods(["PATCH", "POST"])
 @api_role_required(User.Role.ADMIN)
 def api_equipment_update(request, item_id: int):
@@ -720,21 +782,25 @@ def api_equipment_update(request, item_id: int):
     if not item:
         return JsonResponse({"error": "Equipment item not found."}, status=404)
     data = _json_body(request)
+    for field in ("name", "category", "description", "sponsor_name", "exclusive_tag"):
+        if field in data and data[field] is not None:
+            setattr(item, field, str(data[field]).strip())
     if "sponsor_discount_pct" in data:
         item.sponsor_discount_pct = min(70, max(0, int(data["sponsor_discount_pct"])))
     if "member_discount_pct" in data:
         item.member_discount_pct = min(30, max(0, int(data["member_discount_pct"])))
+    if "max_points_redeemable" in data:
+        item.max_points_redeemable = max(0, int(data["max_points_redeemable"]))
     if "stock" in data:
         item.stock = max(0, int(data["stock"]))
     if "price" in data:
         item.price = Decimal(str(data["price"]))
-    if "exclusive_tag" in data:
-        item.exclusive_tag = str(data["exclusive_tag"]).strip()
+    if "is_active" in data:
+        item.is_active = bool(data["is_active"])
     item.save()
     return JsonResponse({"ok": True, "id": item.id})
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.FARMER, User.Role.BUYER)
 def api_equipment_order(request):
@@ -831,7 +897,6 @@ def api_ai_languages(request):
     )
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 def api_ai_chat(request):
     data = _json_body(request)
@@ -856,6 +921,7 @@ def api_admin_overview(request):
     bids = Bid.objects.select_related("listing", "buyer").order_by("-created_at")[:50]
     txs = Transaction.objects.select_related("listing", "farmer", "buyer").order_by("-created_at")[:50]
     wallet_txs = WalletTransaction.objects.select_related("wallet__buyer").order_by("-created_at")[:40]
+    withdrawals = FarmerWithdrawal.objects.select_related("farmer").order_by("-created_at")[:30]
 
     gmv = (
         Transaction.objects.filter(verification_status=Transaction.VerificationStatus.VERIFIED)
@@ -863,22 +929,40 @@ def api_admin_overview(request):
         or Decimal("0.00")
     )
 
+    activities = []
+    for l in listings[:6]:
+        activities.append({"type": "listing", "label": f"{l.farmer.full_name or l.farmer.username} listed {l.crop_name} ({l.quantity} {l.unit})", "at": l.created_at.isoformat()})
+    for b in bids[:6]:
+        activities.append({"type": "bid", "label": f"{b.buyer.business_name or b.buyer.full_name} bid INR {b.amount} on {b.listing.crop_name}", "at": b.created_at.isoformat()})
+    for t in txs[:6]:
+        activities.append({"type": "tx", "label": f"Deal {t.receipt_number}: {t.crop_name if hasattr(t, 'crop_name') else t.listing.crop_name} (INR {t.amount}) — {t.verification_status}", "at": t.created_at.isoformat()})
+    activities.sort(key=lambda x: x["at"], reverse=True)
+
     return JsonResponse(
         {
             "stats": {
                 "total_farmers": User.objects.filter(role=User.Role.FARMER).count(),
                 "total_buyers": User.objects.filter(role=User.Role.BUYER).count(),
+                "active_users": User.objects.exclude(role=User.Role.ADMIN).filter(is_suspended=False).count(),
+                "suspended_users": User.objects.exclude(role=User.Role.ADMIN).filter(is_suspended=True).count(),
+                "total_listings": CropListing.objects.count(),
                 "open_listings": CropListing.objects.filter(status=CropListing.Status.OPEN).count(),
                 "total_bids": Bid.objects.count(),
+                "completed_transactions": Transaction.objects.filter(
+                    verification_status=Transaction.VerificationStatus.VERIFIED
+                ).count(),
                 "pending_utr_audits": Transaction.objects.filter(
                     verification_status=Transaction.VerificationStatus.PROOF_SUBMITTED
                 ).count(),
+                "total_wallet_transactions": WalletTransaction.objects.count(),
                 "verified_gmv": float(gmv),
             },
             "users": [_serialize_user(u) for u in users[:100]],
             "listings": [serialize_listing(l) for l in listings],
             "bids": [serialize_bid(b) for b in bids],
             "transactions": [serialize_transaction(t) for t in txs],
+            "withdrawals": [serialize_withdrawal(w) for w in withdrawals],
+            "recent_activities": activities[:15],
             "wallet_transactions": [
                 {
                     "id": wt.id,
@@ -896,7 +980,6 @@ def api_admin_overview(request):
     )
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.ADMIN)
 def api_admin_toggle_user(request, user_id: int):
@@ -919,7 +1002,6 @@ def api_farmer_earnings(request):
     return JsonResponse(get_farmer_earnings_summary(request.api_user))
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @api_role_required(User.Role.FARMER)
 def api_farmer_withdraw(request):
@@ -967,3 +1049,44 @@ def api_transaction_reports(request):
         return render_csv_response(filename, headers, rows)
 
     return JsonResponse({"summary": summary, "headers": headers, "rows": rows})
+
+
+# ---------------------------------------------------------------------------
+# 11. Role-Scoped Notification Center
+# ---------------------------------------------------------------------------
+
+
+@require_GET
+@api_role_required(User.Role.FARMER, User.Role.BUYER, User.Role.ADMIN)
+def api_notifications(request):
+    qs = Notification.objects.filter(user=request.api_user)[:30]
+    unread_count = Notification.objects.filter(user=request.api_user, is_read=False).count()
+    return JsonResponse(
+        {
+            "unread_count": unread_count,
+            "notifications": [
+                {
+                    "id": n.id,
+                    "title": n.title,
+                    "message": n.message,
+                    "category": n.category,
+                    "link_tab": n.link_tab,
+                    "is_read": n.is_read,
+                    "created_at": n.created_at.isoformat(),
+                }
+                for n in qs
+            ],
+        }
+    )
+
+
+@require_http_methods(["POST"])
+@api_role_required(User.Role.FARMER, User.Role.BUYER, User.Role.ADMIN)
+def api_notifications_read(request):
+    data = _json_body(request)
+    notif_id = data.get("notification_id")
+    if notif_id:
+        Notification.objects.filter(id=notif_id, user=request.api_user).update(is_read=True)
+    else:
+        Notification.objects.filter(user=request.api_user, is_read=False).update(is_read=True)
+    return JsonResponse({"ok": True, "unread_count": 0})

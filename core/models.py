@@ -117,6 +117,8 @@ class Bid(models.Model):
     listing = models.ForeignKey(CropListing, on_delete=models.CASCADE, related_name="bids")
     buyer = models.ForeignKey(User, on_delete=models.CASCADE, related_name="bids_placed")
     amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("1.00"))])
+    quantity_requested = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    delivery_terms = models.CharField(max_length=160, blank=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE, db_index=True)
     note = models.CharField(max_length=200, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -237,6 +239,7 @@ class EquipmentItem(models.Model):
     exclusive_tag = models.CharField(max_length=60, default="Verified Farmer Exclusive")
     max_points_redeemable = models.PositiveIntegerField(default=100)
     stock = models.PositiveIntegerField(default=50)
+    image = models.ImageField(upload_to="equipment/", null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -307,3 +310,28 @@ class FarmerWithdrawal(models.Model):
 
     def __str__(self) -> str:
         return f"Payout {self.reference_code} - INR {self.amount} ({self.status})"
+
+
+class Notification(models.Model):
+    """Database-backed notification feed scoped strictly to individual users."""
+
+    class Category(models.TextChoices):
+        BID = "bid", "Bidding"
+        PAYMENT = "payment", "Payment & UTR"
+        REWARD = "reward", "Loyalty Rewards"
+        WALLET = "wallet", "Wallet & Refund"
+        ADMIN = "admin", "Platform Alert"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")
+    title = models.CharField(max_length=120)
+    message = models.CharField(max_length=320)
+    category = models.CharField(max_length=16, choices=Category.choices, default=Category.BID)
+    link_tab = models.CharField(max_length=40, blank=True)
+    is_read = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Notif({self.user_id}): {self.title}"

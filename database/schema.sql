@@ -134,3 +134,14 @@ CREATE TABLE farmer_withdrawals (
     status VARCHAR(20) DEFAULT 'completed',
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE TABLE notifications (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(120) NOT NULL,
+    message VARCHAR(320) NOT NULL,
+    category VARCHAR(16) DEFAULT 'bid',
+    link_tab VARCHAR(40) DEFAULT '',
+    is_read BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);

@@ -5,7 +5,10 @@
   <span class="pill pill-green">Farmer: {{ user.full_name|default:user.username }}</span>
   <span class="pill pill-gray">Aadhaar: {{ user.masked_aadhaar }}</span>
   <span class="pill pill-green"><span class="live-dot"></span> Live Bidding</span>
-  <button class="btn btn-outline btn-sm" onclick="logoutUser('/login/farmer/')">Logout</button>
+  <button type="button" id="notifBellBtn" class="btn btn-outline btn-sm">
+    Alerts <span id="notifBadge" class="pill pill-amber" style="display:none; padding:1px 7px;">0</span>
+  </button>
+  <button type="button" class="btn btn-outline btn-sm" onclick="logoutUser('/')">Logout</button>
 {% endblock %}
 
 {% block content %}
@@ -73,11 +76,12 @@
 
   <!-- Tabs -->
   <div class="tab-bar">
-    <button class="tab-btn active" data-tab="tabListings">My Crops & Live Bids</button>
-    <button class="tab-btn" data-tab="tabSales">Earnings, Withdraw & Proofs</button>
+    <button class="tab-btn active" data-tab="tabListings">My Crops &amp; Live Bids</button>
+    <button class="tab-btn" data-tab="tabProfit">AI Profitability Analyzer</button>
+    <button class="tab-btn" data-tab="tabSales">Earnings, Withdraw &amp; Proofs</button>
     <button class="tab-btn" data-tab="tabIntel">Market Intelligence (ML)</button>
-    <button class="tab-btn" data-tab="tabAI">Multilingual AI & Voice</button>
-    <button class="tab-btn" data-tab="tabEquipment">Rewards & Equipment Store</button>
+    <button class="tab-btn" data-tab="tabAI">Multilingual AI &amp; Voice</button>
+    <button class="tab-btn" data-tab="tabEquipment">Rewards &amp; Equipment Store</button>
   </div>
 
   <!-- TAB 1: My Crops & Live Bids -->
@@ -92,6 +96,7 @@
           </div>
         </div>
         <p style="color:var(--muted); font-size:0.88rem;">Zero listing fee. Speak your crop, quantity &amp; price or fill below.</p>
+        <div id="voiceListingBanner" class="alert-banner alert-warn" style="display:none;"></div>
         <form id="createListingForm">
           <div class="grid grid-2">
             <div class="form-group">
@@ -290,7 +295,8 @@
         </div>
         <button id="loadIntelBtn" class="btn btn-primary">Run ML Price Forecast</button>
       </div>
-      <div id="intelSummary" class="grid grid-4" style="margin-bottom:18px;"></div>
+      <div id="intelSummary" class="grid grid-4" style="margin-bottom:14px;"></div>
+      <div id="intelMetaNote" class="alert-banner alert-info" style="font-size:0.86rem;"></div>
       <div class="grid grid-2">
         <div class="card" style="box-shadow:none;">
           <h3 style="margin-top:0;">Historical Price Trend (Agmarknet)</h3>
@@ -302,6 +308,91 @@
         </div>
       </div>
       <div id="intelRecommendations"></div>
+    </div>
+  </div>
+
+  <!-- TAB 6: AI FARMER PROFITABILITY ANALYZER -->
+  <div id="tabProfit" class="tab-panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+          <span class="pill pill-green">AI FARMER PROFITABILITY ANALYZER</span>
+          <h2 style="margin:6px 0 4px;">Traditional Mandi vs Direct Buyer Net Profit Comparison</h2>
+          <p style="color:var(--muted); margin:0; font-size:0.9rem;">
+            Connect an active crop listing or enter estimated mandi &amp; expense values to see your true net earnings.
+          </p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="speakProfitabilitySummary()">🔊 Listen Profit Summary</button>
+      </div>
+
+      <div class="grid grid-2" style="align-items:start;">
+        <div class="card" style="box-shadow:none;">
+          <div class="form-group">
+            <label class="form-label">Auto-Fill from My Crop Listing (Actual Platform Data)</label>
+            <div style="display:flex; gap:8px;">
+              <select id="profListingSelect" class="form-control">
+                <option value="">-- Enter values manually --</option>
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" onclick="prefillProfitFromListing()">Load</button>
+            </div>
+          </div>
+
+          <form id="profitForm">
+            <div class="grid grid-2">
+              <div class="form-group">
+                <label class="form-label">Crop Name *</label>
+                <input id="profCrop" class="form-control" value="Tomato" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Quantity (Quintals) *</label>
+                <input id="profQty" type="number" step="0.1" min="0.1" class="form-control" value="10" required>
+              </div>
+            </div>
+            <div class="grid grid-2">
+              <div class="form-group">
+                <label class="form-label">Expected Mandi Price (₹/qtl) * <small id="profMandiSource" style="color:var(--muted);">(Estimated)</small></label>
+                <input id="profMandiPrice" type="number" step="1" min="0" class="form-control" value="2000" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Highest Direct Buyer Bid (₹/qtl) * <small id="profBidSource" style="color:var(--muted);">(Estimated)</small></label>
+                <input id="profDirectBid" type="number" step="1" min="0" class="form-control" value="2350" required>
+              </div>
+            </div>
+            <div class="grid grid-2">
+              <div class="form-group">
+                <label class="form-label">Mandi Transportation Expenses (₹)</label>
+                <input id="profTransport" type="number" step="1" min="0" class="form-control" value="1200">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Loading &amp; Unloading Charges (₹)</label>
+                <input id="profLoading" type="number" step="1" min="0" class="form-control" value="500">
+              </div>
+            </div>
+            <div class="grid grid-2">
+              <div class="form-group">
+                <label class="form-label">Other Mandi Selling Expenses (₹)</label>
+                <input id="profOther" type="number" step="1" min="0" class="form-control" value="300">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Mandi Commission / Middleman Fee (₹)</label>
+                <input id="profCommission" type="number" step="1" min="0" class="form-control" value="1200">
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Direct Selling Expenses (₹) <small style="color:var(--muted);">(e.g., farm-gate packing; platform fee is ₹0)</small></label>
+              <input id="profDirectExp" type="number" step="1" min="0" class="form-control" value="300">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Calculate Net Profitability</button>
+          </form>
+        </div>
+
+        <div class="card" style="box-shadow:none;">
+          <h3 style="margin-top:0;">Side-by-Side Net Earnings Comparison</h3>
+          <div id="profResultSummary"></div>
+          <div id="profComparisonBars" style="margin-top:14px;"></div>
+          <div id="profExplanation" class="alert-banner alert-info" style="margin-top:14px; margin-bottom:0;"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -443,6 +534,18 @@
     <button class="btn btn-outline" style="margin-top:12px; width:100%;" onclick="document.getElementById('imgModal').classList.remove('open')">Close</button>
   </div>
 </div>
+
+<!-- Notifications Modal -->
+<div id="notifModal" class="modal-backdrop" onclick="this.classList.remove('open')">
+  <div class="modal-box" onclick="event.stopPropagation()">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h2 style="margin:0;">My Notifications</h2>
+      <button type="button" id="notifMarkAllBtn" class="btn btn-outline btn-sm">Mark All Read</button>
+    </div>
+    <div id="notifList"></div>
+    <button type="button" class="btn btn-outline" style="width:100%; margin-top:10px;" onclick="document.getElementById('notifModal').classList.remove('open')">Close</button>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -461,9 +564,19 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
   });
 });
 
+let farmerListingsCache = [];
+
 async function loadListings() {
   const data = await apiFetch("/api/listings/?mine=1");
   const list = data.listings || [];
+  farmerListingsCache = list;
+  const profSel = document.getElementById("profListingSelect");
+  if (profSel) {
+    const prev = profSel.value;
+    profSel.innerHTML = `<option value="">-- Enter values manually --</option>` +
+      list.map((l) => `<option value="${l.id}">${escapeHtml(l.crop_name)} (${l.quantity} ${escapeHtml(l.unit)} • Top Bid: ${formatINR(l.current_highest_bid)})</option>`).join("");
+    if (prev) profSel.value = prev;
+  }
   document.getElementById("kpiListings").textContent = list.filter((l) => l.status === "open").length;
   const maxBid = Math.max(0, ...list.map((l) => l.current_highest_bid));
   document.getElementById("kpiHighestBid").textContent = formatINR(maxBid);
@@ -506,15 +619,25 @@ function renderBidsMarkup(l, bids) {
   if (!bids.length) {
     return `<p style="color:var(--muted);">No bids yet on <strong>${escapeHtml(l.crop_name)}</strong> (Min: ${formatINR(l.min_price)}). Buyers see your lot live!</p>`;
   }
+  const topAmt = Math.max(...bids.map((x) => Number(x.amount || 0)));
   return bids
     .map((b) => {
       const canAct = l.status === "open" && (b.status === "active" || b.status === "outbid");
+      const isTop = Number(b.amount) === topAmt && topAmt > 0;
       return `
-      <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div style="border:1px solid ${isTop ? 'var(--emerald)' : 'var(--border)'}; border-radius:10px; padding:12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
         <div>
-          <strong>${escapeHtml(b.buyer_name)}</strong> ${b.buyer_verified ? '<span class="pill pill-green">Aadhaar KYC</span>' : ''}
-          <div style="font-size:1.1rem; font-weight:800; color:var(--emerald-dark);">${formatINR(b.amount)}</div>
-          <small style="color:var(--muted);">Status: ${escapeHtml(b.status.toUpperCase())}${b.note ? ' • ' + escapeHtml(b.note) : ''}</small>
+          <strong>${escapeHtml(b.buyer_name)}</strong>
+          ${b.buyer_verified ? '<span class="pill pill-green">Aadhaar KYC</span>' : ''}
+          ${isTop ? '<span class="pill pill-amber">Highest Bid</span>' : ''}
+          <div style="font-size:1.1rem; font-weight:800; color:var(--emerald-dark); margin-top:4px;">${formatINR(b.amount)}</div>
+          <small style="color:var(--muted);">
+            Qty: ${b.quantity_requested || l.quantity} ${escapeHtml(l.unit)} •
+            Status: ${escapeHtml(b.status.toUpperCase())} •
+            ${new Date(b.created_at).toLocaleString()}
+            ${b.delivery_terms ? ' • Delivery: ' + escapeHtml(b.delivery_terms) : ''}
+            ${b.note ? ' • ' + escapeHtml(b.note) : ''}
+          </small>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           ${canAct ? `
@@ -740,6 +863,7 @@ async function loadRewardsAndEquipment() {
     ? equipmentItemsCache.map((i) => `
       <div class="card" style="box-shadow:none; padding:14px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
         <div>
+          ${i.image_url ? `<img src="${i.image_url}" class="crop-thumb" style="height:110px;margin-bottom:8px;" alt="${escapeHtml(i.name)}">` : ""}
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
             <span class="pill pill-amber">${escapeHtml(i.exclusive_tag || 'Exclusive Deal')}</span>
             <span class="pill pill-green">${i.total_exclusive_discount_pct}% Off</span>
@@ -830,11 +954,17 @@ async function loadMarketIntel(crop = "Tomato", grade = "A") {
   }
   const df = data.demand_forecast || {};
   document.getElementById("intelSummary").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Agmarknet Avg</div><div class="kpi-value">${formatINR(data.current_avg_modal)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">ML Predicted Price</div><div class="kpi-value" style="color:var(--emerald);">${formatINR(data.predicted_modal_price)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Sample Mandi Avg</div><div class="kpi-value">${formatINR(data.current_avg_modal)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ML Price Estimate (${escapeHtml(data.forecast_horizon || '7-14d')})</div><div class="kpi-value" style="color:var(--emerald);">${formatINR(data.predicted_modal_price)}</div></div>
     <div class="kpi-card"><div class="kpi-label">Demand Forecast</div><div class="kpi-value" style="font-size:1.25rem;">${escapeHtml(df.demand_level || data.trend)} (${df.demand_score || 70}/100)</div></div>
     <div class="kpi-card"><div class="kpi-label">Recommended Mandi</div><div class="kpi-value" style="font-size:1.15rem;">${escapeHtml(data.best_mandi)}</div></div>
   `;
+  const confText = data.confidence_pct !== null && data.confidence_pct !== undefined
+    ? `Fit R²: <strong>${data.confidence_pct}%</strong>`
+    : `Fit Confidence: <strong>Not reported (insufficient historical records)</strong>`;
+  document.getElementById("intelMetaNote").innerHTML =
+    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Seeded Sample')} • ${confText}<br>` +
+    `<span>${escapeHtml(data.confidence_note || '')} ${escapeHtml(data.disclaimer || '')}</span>`;
   renderMarketChart(document.getElementById("intelChart"), data.historical_series);
   renderMandiBars(document.getElementById("intelMandis"), data.mandi_comparison);
   renderDemandRecommendations(document.getElementById("intelRecommendations"), data, (pickedCrop) => {
@@ -853,17 +983,21 @@ document.getElementById("createListingForm").addEventListener("submit", async (e
     const res = await apiFetch("/api/listings/", { method: "POST", body: fd });
     showToast(`Listed ${res.listing.crop_name}! +${res.points_awarded} loyalty points earned.`, "success");
     e.target.reset();
+    const vb = document.getElementById("voiceListingBanner");
+    if (vb) vb.style.display = "none";
     await Promise.all([loadListings(), loadRewardsAndEquipment()]);
   } catch (err) {
     showToast(err.message, "error");
   }
 });
 
+const farmerNotifCenter = initNotificationCenter((tabId) => switchFarmerTab(tabId));
+
 // Real-time SSE updates
 connectLiveStream({
   bid_placed: async (payload) => {
     showToast(`New bid ${formatINR(payload.current_highest_bid)} on ${payload.crop_name}!`, "success");
-    await loadListings();
+    await Promise.all([loadListings(), farmerNotifCenter.refresh()]);
     if (selectedListingId === payload.listing_id) {
       const isModalOpen = document.getElementById("inspectBidsModal").classList.contains("open");
       await selectListing(selectedListingId, isModalOpen);
@@ -871,12 +1005,13 @@ connectLiveStream({
   },
   payment_proof_submitted: async () => {
     showToast("Buyer submitted payment screenshot & UTR number!", "info");
-    await loadTransactions();
+    await Promise.all([loadTransactions(), farmerNotifCenter.refresh()]);
   },
   payment_verified: async () => {
     showToast("Admin verified payment! Earnings unlocked & +150 loyalty points credited.", "success");
-    await Promise.all([loadListings(), loadTransactions(), loadEarnings(), loadRewardsAndEquipment()]);
+    await Promise.all([loadListings(), loadTransactions(), loadEarnings(), loadRewardsAndEquipment(), farmerNotifCenter.refresh()]);
   },
+  notification: () => farmerNotifCenter.refresh(),
 });
 
 // Initial load
@@ -908,17 +1043,161 @@ function handleVoiceUiAction(data) {
   } else if (act.type === "fill_listing" && act.fields) {
     switchFarmerTab("tabListings");
     const form = document.getElementById("createListingForm");
+    const banner = document.getElementById("voiceListingBanner");
     if (form) {
       form.querySelector("[name='crop_name']").value = act.fields.crop_name || "";
       form.querySelector("[name='category']").value = act.fields.category || "Vegetables";
-      form.querySelector("[name='quantity']").value = act.fields.quantity || "";
+      form.querySelector("[name='quantity']").value = act.fields.quantity != null ? act.fields.quantity : "";
       form.querySelector("[name='unit']").value = act.fields.unit || "Quintal";
       form.querySelector("[name='quality_grade']").value = act.fields.quality_grade || "A";
-      form.querySelector("[name='min_price']").value = act.fields.min_price || "";
+      const minInput = form.querySelector("[name='min_price']");
+      minInput.value = act.fields.min_price != null ? act.fields.min_price : "";
+      if (banner) {
+        const missing = act.fields.missing_fields || [];
+        banner.style.display = "block";
+        banner.innerHTML = missing.includes("min_price")
+          ? `<strong>Voice Draft Ready (Confirm Required):</strong> Crop &amp; quantity filled. Enter your minimum reserve price (sample reference ≈ ${formatINR(act.fields.suggested_min_price)}) and click <strong>Publish Crop for Live Bidding</strong>.`
+          : `<strong>Voice Draft Ready (Confirm Required):</strong> Review the filled fields and click <strong>Publish Crop for Live Bidding</strong> to confirm.`;
+      }
+      if (!act.fields.min_price) {
+        minInput.focus();
+      }
       form.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }
 }
+
+/* AI FARMER PROFITABILITY ANALYZER */
+let lastProfitTextSummary = "";
+
+async function prefillProfitFromListing() {
+  const lid = Number(document.getElementById("profListingSelect").value || 0);
+  if (!lid) {
+    document.getElementById("profMandiSource").textContent = "(Estimated)";
+    document.getElementById("profBidSource").textContent = "(Estimated)";
+    return;
+  }
+  const item = farmerListingsCache.find((l) => l.id === lid);
+  if (!item) return;
+  document.getElementById("profCrop").value = item.crop_name;
+  document.getElementById("profQty").value = item.quantity;
+  const bidPerUnit = item.current_highest_bid > 0
+    ? Math.round(item.current_highest_bid / Math.max(0.1, item.quantity))
+    : Math.round(item.min_price / Math.max(0.1, item.quantity));
+  document.getElementById("profDirectBid").value = bidPerUnit;
+  document.getElementById("profBidSource").textContent = item.current_highest_bid > 0
+    ? "(Actual Highest Bid)"
+    : "(Listing Min Reserve)";
+  try {
+    const intel = await apiFetch(`/api/market/intelligence/?crop=${encodeURIComponent(item.crop_name)}&grade=${encodeURIComponent(item.quality_grade)}`);
+    document.getElementById("profMandiPrice").value = Math.round(intel.current_avg_modal || 2000);
+    document.getElementById("profMandiSource").textContent = intel.observation_count > 0
+      ? "(Seeded Agmarknet Sample)"
+      : "(Reference Estimate)";
+  } catch (err) {
+    console.warn("Intel fetch for profit analyzer failed:", err);
+  }
+  calculateFarmerProfitability();
+}
+
+function calculateFarmerProfitability() {
+  const crop = (document.getElementById("profCrop").value || "Crop").trim();
+  const qty = Math.max(0, Number(document.getElementById("profQty").value || 0));
+  const mandiPrice = Math.max(0, Number(document.getElementById("profMandiPrice").value || 0));
+  const directBid = Math.max(0, Number(document.getElementById("profDirectBid").value || 0));
+  const transport = Math.max(0, Number(document.getElementById("profTransport").value || 0));
+  const loading = Math.max(0, Number(document.getElementById("profLoading").value || 0));
+  const other = Math.max(0, Number(document.getElementById("profOther").value || 0));
+  const commission = Math.max(0, Number(document.getElementById("profCommission").value || 0));
+  const directExp = Math.max(0, Number(document.getElementById("profDirectExp").value || 0));
+
+  const tradGross = qty * mandiPrice;
+  const tradTotalExpenses = transport + loading + other + commission;
+  const tradNet = tradGross - tradTotalExpenses;
+
+  const directGross = qty * directBid;
+  const directNet = directGross - directExp;
+
+  const additionalProfit = directNet - tradNet;
+  let improvementPctText = "N/A";
+  if (tradNet > 0) {
+    improvementPctText = `${((additionalProfit / tradNet) * 100).toFixed(1)}%`;
+  } else if (additionalProfit > 0) {
+    improvementPctText = "Net Positive Recovery";
+  } else {
+    improvementPctText = "0.0%";
+  }
+
+  const recommended = additionalProfit >= 0
+    ? "AI-KrishiSeva Direct Buyer Bidding"
+    : "Traditional Mandi (Based on Current Inputs)";
+
+  document.getElementById("profResultSummary").innerHTML = `
+    <div class="grid grid-2" style="gap:10px;">
+      <div class="kpi-card" style="box-shadow:none;">
+        <div class="kpi-label">Traditional Mandi Net</div>
+        <div class="kpi-value" style="font-size:1.3rem;">${formatINR(tradNet)}</div>
+        <small style="color:var(--muted);">Gross ${formatINR(tradGross)} − Expenses ${formatINR(tradTotalExpenses)}</small>
+      </div>
+      <div class="kpi-card" style="box-shadow:none; border-color:var(--emerald);">
+        <div class="kpi-label">Direct Buyer Net</div>
+        <div class="kpi-value" style="font-size:1.3rem; color:var(--emerald);">${formatINR(directNet)}</div>
+        <small style="color:var(--muted);">Gross ${formatINR(directGross)} − Expenses ${formatINR(directExp)}</small>
+      </div>
+      <div class="kpi-card" style="box-shadow:none;">
+        <div class="kpi-label">Additional Farmer Profit</div>
+        <div class="kpi-value" style="font-size:1.3rem; color:${additionalProfit >= 0 ? 'var(--emerald)' : 'var(--danger)'};">
+          ${additionalProfit >= 0 ? '+' : ''}${formatINR(additionalProfit)}
+        </div>
+      </div>
+      <div class="kpi-card" style="box-shadow:none;">
+        <div class="kpi-label">Profit Improvement</div>
+        <div class="kpi-value" style="font-size:1.3rem; color:${additionalProfit >= 0 ? 'var(--emerald)' : 'var(--danger)'};">
+          ${escapeHtml(improvementPctText)}
+        </div>
+      </div>
+    </div>
+  `;
+
+  const maxBar = Math.max(1, tradNet, directNet, tradGross, directGross);
+  const tradPct = Math.max(0, Math.min(100, Math.round((Math.max(0, tradNet) / maxBar) * 100)));
+  const directPct = Math.max(0, Math.min(100, Math.round((Math.max(0, directNet) / maxBar) * 100)));
+  document.getElementById("profComparisonBars").innerHTML = `
+    <div style="margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; font-size:0.85rem;"><span>Traditional Mandi Net</span><strong>${formatINR(tradNet)}</strong></div>
+      <div style="background:rgba(255,255,255,0.12); border-radius:999px; height:12px; margin-top:4px; overflow:hidden;">
+        <div style="width:${tradPct}%; height:100%; background:#f59e0b;"></div>
+      </div>
+    </div>
+    <div>
+      <div style="display:flex; justify-content:space-between; font-size:0.85rem;"><span>Direct Buyer Net (0% Commission)</span><strong style="color:var(--emerald);">${formatINR(directNet)}</strong></div>
+      <div style="background:rgba(255,255,255,0.12); border-radius:999px; height:12px; margin-top:4px; overflow:hidden;">
+        <div style="width:${directPct}%; height:100%; background:linear-gradient(90deg,#16a34a,#4ade80);"></div>
+      </div>
+    </div>
+  `;
+
+  const explanation =
+    `For ${qty} quintals of ${crop}, direct selling gives ${formatINR(directGross)} gross (net ${formatINR(directNet)} after ${formatINR(directExp)} direct expenses), ` +
+    `compared to ${formatINR(tradGross)} gross (net ${formatINR(tradNet)} after ${formatINR(tradTotalExpenses)} transport, loading & commission). ` +
+    `Recommended option: ${recommended}.`;
+  lastProfitTextSummary = explanation;
+  document.getElementById("profExplanation").innerHTML =
+    `<strong>Recommended: ${escapeHtml(recommended)}</strong><br>${escapeHtml(explanation)}`;
+}
+
+function speakProfitabilitySummary() {
+  if (!lastProfitTextSummary) calculateFarmerProfitability();
+  const lang = document.getElementById("voiceBarLang")?.value || "en";
+  const selected = LANGUAGES.find((l) => l.code === lang);
+  speakOutLoud(lastProfitTextSummary, selected ? selected.speech_code : "en-IN");
+}
+
+document.getElementById("profitForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  calculateFarmerProfitability();
+});
+calculateFarmerProfitability();
 
 const voiceBarLang = document.getElementById("voiceBarLang");
 const farmerAiLang = document.getElementById("farmerAiLang");

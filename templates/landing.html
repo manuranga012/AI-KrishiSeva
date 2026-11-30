@@ -2,6 +2,13 @@
 {% block title %}AI-KrishiSeva — Direct Farmer-to-Buyer Live Bidding{% endblock %}
 
 {% block content %}
+{% if suspended_notice %}
+<div class="container" style="padding-top:16px;">
+  <div class="alert-banner alert-warn" style="margin-bottom:0;">
+    <strong>Account Suspended:</strong> Your account has been suspended by an administrator. Contact platform support for assistance.
+  </div>
+</div>
+{% endif %}
 <section
   style="background: linear-gradient(180deg, rgba(6, 15, 10, 0.52) 0%, rgba(10, 26, 16, 0.72) 100%); color: #fff; padding: 54px 0; border-bottom: 1px solid var(--border);">
   <div class="container">

@@ -4,24 +4,37 @@
 {% block nav_links %}
   <span class="pill pill-indigo">Admin: {{ user.full_name|default:user.username }}</span>
   <span class="pill pill-green"><span class="live-dot"></span> Live Audit</span>
-  <button class="btn btn-outline btn-sm" onclick="logoutUser('/login/admin/')">Logout</button>
+  <button type="button" id="notifBellBtn" class="btn btn-outline btn-sm">
+    Alerts <span id="notifBadge" class="pill pill-amber" style="display:none; padding:1px 7px;">0</span>
+  </button>
+  <button type="button" class="btn btn-outline btn-sm" onclick="logoutUser('/')">Logout</button>
 {% endblock %}
 
 {% block content %}
 <div class="container" style="padding: 24px 20px 44px;">
+  <div id="adminErrorBanner" class="alert-banner alert-warn" style="display:none;"></div>
+
+  <!-- Comprehensive Admin KPIs -->
+  <div class="grid grid-4" style="margin-bottom: 14px;">
+    <div class="kpi-card"><div class="kpi-label">Farmers / Buyers</div><div class="kpi-value" id="kpiUsers">...</div></div>
+    <div class="kpi-card"><div class="kpi-label">Active / Suspended Users</div><div class="kpi-value" id="kpiUserStatus">...</div></div>
+    <div class="kpi-card"><div class="kpi-label">Total / Open Listings</div><div class="kpi-value" id="kpiListings">...</div></div>
+    <div class="kpi-card"><div class="kpi-label">Total Live Bids</div><div class="kpi-value" id="kpiBids">...</div></div>
+  </div>
   <div class="grid grid-4" style="margin-bottom: 18px;">
-    <div class="kpi-card"><div class="kpi-label">Farmers / Buyers</div><div class="kpi-value" id="kpiUsers">0 / 0</div></div>
-    <div class="kpi-card"><div class="kpi-label">Open Listings</div><div class="kpi-value" id="kpiOpen">0</div></div>
-    <div class="kpi-card"><div class="kpi-label">Pending UTR Audits</div><div class="kpi-value" style="color:var(--amber);" id="kpiPendingAudit">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Completed Deals</div><div class="kpi-value" id="kpiCompleted">...</div></div>
+    <div class="kpi-card"><div class="kpi-label">Pending UTR Audits</div><div class="kpi-value" style="color:var(--amber);" id="kpiPendingAudit">...</div></div>
+    <div class="kpi-card"><div class="kpi-label">Wallet Transactions</div><div class="kpi-value" id="kpiWalletTx">...</div></div>
     <div class="kpi-card"><div class="kpi-label">Verified GMV</div><div class="kpi-value" style="color:var(--emerald);" id="kpiGmv">₹0</div></div>
   </div>
 
   <div class="tab-bar">
-    <button class="tab-btn active" data-tab="tabAudit">Payment Proof & UTR Audit</button>
-    <button class="tab-btn" data-tab="tabUsers">Users & Aadhaar KYC</button>
-    <button class="tab-btn" data-tab="tabListings">Listings & Live Bids</button>
-    <button class="tab-btn" data-tab="tabWallets">Wallets & Refunds</button>
-    <button class="tab-btn" data-tab="tabEquip">Equipment & Discounts</button>
+    <button class="tab-btn active" data-tab="tabAudit">Payment Proof &amp; UTR Audit</button>
+    <button class="tab-btn" data-tab="tabUsers">Users &amp; Aadhaar KYC</button>
+    <button class="tab-btn" data-tab="tabListings">Listings, Bids &amp; Activity</button>
+    <button class="tab-btn" data-tab="tabWallets">Wallets, Refunds &amp; Payouts</button>
+    <button class="tab-btn" data-tab="tabEquip">Equipment &amp; Discounts</button>
+    <button class="tab-btn" data-tab="tabReports">Transaction Reports</button>
   </div>
 
   <!-- TAB 1: Payment Proof & UTR Audit -->
@@ -29,12 +42,15 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
         <h2 style="margin:0;">Buyer Payment Screenshot &amp; UTR Verification Queue</h2>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <a href="/api/reports/transactions/?report_type=trades&format=csv" class="btn btn-outline btn-sm">Export All Trades (CSV)</a>
-          <a href="/api/reports/transactions/?report_type=trades&status=verified&format=csv" class="btn btn-outline btn-sm">Export Verified (CSV)</a>
-          <a href="/api/reports/transactions/?report_type=withdrawals&format=csv" class="btn btn-outline btn-sm">Export Withdrawals (CSV)</a>
-          <a href="/api/reports/transactions/?report_type=wallet&format=csv" class="btn btn-outline btn-sm">Export Wallet Ledger (CSV)</a>
-          <a href="/api/reports/transactions/?report_type=equipment&format=csv" class="btn btn-outline btn-sm">Export Equipment (CSV)</a>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <input id="txSearchInput" class="form-control" style="width:190px; padding:6px 10px;" placeholder="Filter receipt, UTR, crop..." oninput="renderTransactionsTable()">
+          <select id="txStatusFilter" class="form-control" style="width:auto; padding:6px 10px;" onchange="renderTransactionsTable()">
+            <option value="">All Statuses</option>
+            <option value="proof_submitted">Proof Submitted</option>
+            <option value="awaiting_proof">Awaiting Proof</option>
+            <option value="verified">Verified</option>
+            <option value="rejected">Rejected</option>
+          </select>
         </div>
       </div>
       <div class="table-wrap">
@@ -42,7 +58,7 @@
           <thead>
             <tr><th>Receipt</th><th>Crop</th><th>Buyer</th><th>Farmer</th><th>Amount</th><th>UTR Number</th><th>Status</th><th>Action &amp; Invoice</th></tr>
           </thead>
-          <tbody id="adminTxBody"></tbody>
+          <tbody id="adminTxBody"><tr><td colspan="8" style="color:var(--muted);">Loading transactions...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -51,20 +67,34 @@
   <!-- TAB 2: Users & Aadhaar KYC -->
   <div id="tabUsers" class="tab-panel">
     <div class="card">
-      <h2 style="margin-top:0;">Registered Farmers & Buyers (Masked Aadhaar KYC)</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 style="margin:0;">Registered Farmers &amp; Buyers (Masked Aadhaar KYC)</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input id="userSearchInput" class="form-control" style="width:200px; padding:6px 10px;" placeholder="Search name, mobile..." oninput="renderUsersTable()">
+          <select id="userRoleFilter" class="form-control" style="width:auto; padding:6px 10px;" onchange="renderUsersTable()">
+            <option value="">All Roles</option>
+            <option value="farmer">Farmers</option>
+            <option value="buyer">Buyers</option>
+          </select>
+        </div>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr><th>Name</th><th>Role</th><th>Mobile</th><th>Masked Aadhaar</th><th>Location</th><th>Points</th><th>Status</th><th>Action</th></tr>
           </thead>
-          <tbody id="adminUsersBody"></tbody>
+          <tbody id="adminUsersBody"><tr><td colspan="8" style="color:var(--muted);">Loading users...</td></tr></tbody>
         </table>
       </div>
     </div>
   </div>
 
-  <!-- TAB 3: Listings & Bids -->
+  <!-- TAB 3: Listings, Bids & Recent Activity -->
   <div id="tabListings" class="tab-panel">
+    <div class="card" style="margin-bottom:18px;">
+      <h2 style="margin-top:0;">Recent Platform Activity</h2>
+      <div id="adminActivityFeed" style="color:var(--muted); font-size:0.9rem;">Loading activity...</div>
+    </div>
     <div class="grid grid-2" style="align-items:start;">
       <div class="card">
         <h2 style="margin-top:0;">Crop Listings</h2>
@@ -87,11 +117,11 @@
     </div>
   </div>
 
-  <!-- TAB 4: Wallets & Refunds -->
+  <!-- TAB 4: Wallets, Refunds & Farmer Payouts -->
   <div id="tabWallets" class="tab-panel">
     <div class="grid grid-2" style="align-items:start;">
       <div class="card">
-        <h2 style="margin-top:0;">Issue Buyer Wallet Refund</h2>
+        <h2 style="margin-top:0;">Issue Eligible Buyer Wallet Refund</h2>
         <form id="refundForm">
           <div class="form-group">
             <label class="form-label">Select Buyer</label>
@@ -109,13 +139,22 @@
         </form>
       </div>
       <div class="card">
-        <h2 style="margin-top:0;">Wallet Transactions Log</h2>
+        <h2 style="margin-top:0;">Buyer Wallet Transactions Log</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Buyer</th><th>Type</th><th>Amount</th><th>Reference</th></tr></thead>
             <tbody id="adminWalletBody"></tbody>
           </table>
         </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:18px;">
+      <h2 style="margin-top:0;">Farmer Earnings Withdrawals</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Reference</th><th>Farmer</th><th>Destination</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
+          <tbody id="adminWithdrawalsBody"></tbody>
+        </table>
       </div>
     </div>
   </div>
@@ -126,8 +165,8 @@
       <div class="card">
         <h2 style="margin-top:0;">Add Sponsored Equipment Item</h2>
         <form id="addEquipForm">
-          <div class="form-group"><label class="form-label">Item Name</label><input name="name" class="form-control" required></div>
-          <div class="grid grid-2">
+          <div class="form-group"><label class="form-label">Item Name *</label><input name="name" class="form-control" required></div>
+          <div class="grid grid-3">
             <div class="form-group">
               <label class="form-label">Category</label>
               <select name="category" class="form-control">
@@ -136,7 +175,8 @@
                 <option value="tools">Farm Tools</option>
               </select>
             </div>
-            <div class="form-group"><label class="form-label">Price (₹)</label><input name="price" type="number" min="10" class="form-control" required></div>
+            <div class="form-group"><label class="form-label">Price (₹) *</label><input name="price" type="number" min="10" class="form-control" required></div>
+            <div class="form-group"><label class="form-label">Stock *</label><input name="stock" type="number" min="1" value="50" class="form-control" required></div>
           </div>
           <div class="grid grid-3">
             <div class="form-group"><label class="form-label">Sponsor Name</label><input name="sponsor_name" class="form-control" value="AgriCare Corp"></div>
@@ -147,13 +187,48 @@
             <div class="form-group"><label class="form-label">Exclusive Tag</label><input name="exclusive_tag" class="form-control" value="Verified Farmer Exclusive"></div>
             <div class="form-group"><label class="form-label">Max Points</label><input name="max_points_redeemable" type="number" value="100" class="form-control"></div>
           </div>
+          <div class="form-group"><label class="form-label">Product Image (optional)</label><input name="image" type="file" accept="image/*" class="form-control"></div>
           <div class="form-group"><label class="form-label">Description</label><textarea name="description" rows="2" class="form-control"></textarea></div>
           <button type="submit" class="btn btn-primary">Add Equipment</button>
         </form>
       </div>
       <div class="card">
-        <h2 style="margin-top:0;">Equipment Catalog</h2>
-        <div id="adminEquipList"></div>
+        <h2 style="margin-top:0;">Equipment Catalog &amp; Stock Control</h2>
+        <div id="adminEquipList">Loading equipment...</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:18px;">
+      <h2 style="margin-top:0;">Equipment Orders History</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Customer</th><th>Item</th><th>Qty</th><th>Paid</th><th>Saved</th><th>Invoice</th></tr></thead>
+          <tbody id="adminEquipOrdersBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 6: Automated Transaction Reports -->
+  <div id="tabReports" class="tab-panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <h2 style="margin:0;">Automated Transaction Reports &amp; CSV Exports</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <select id="adminReportType" class="form-control" style="width:auto;" onchange="loadAdminReport()">
+            <option value="trades">Crop Trade Transactions</option>
+            <option value="equipment">Equipment Marketplace Orders</option>
+            <option value="withdrawals">Farmer Withdrawals</option>
+            <option value="wallet">Buyer Wallet Ledger</option>
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" onclick="downloadAdminReportCsv()">Export CSV</button>
+        </div>
+      </div>
+      <div id="adminReportSummary" class="grid grid-4" style="margin-bottom:14px;"></div>
+      <div class="table-wrap">
+        <table>
+          <thead id="adminReportHead"></thead>
+          <tbody id="adminReportBody"></tbody>
+        </table>
       </div>
     </div>
   </div>
@@ -172,8 +247,45 @@
     <div style="display:flex; gap:10px; justify-content:end;">
       <button class="btn btn-outline" onclick="document.getElementById('auditModal').classList.remove('open')">Close</button>
       <button class="btn btn-danger" onclick="submitAudit('reject')">Reject Proof</button>
-      <button class="btn btn-primary" onclick="submitAudit('verify')">Verify & Complete Deal</button>
+      <button class="btn btn-primary" onclick="submitAudit('verify')">Verify &amp; Complete Deal</button>
     </div>
+  </div>
+</div>
+
+<!-- Edit Equipment Modal -->
+<div id="editEquipModal" class="modal-backdrop">
+  <div class="modal-box">
+    <h2 style="margin-top:0;">Edit Equipment Item</h2>
+    <form id="editEquipForm">
+      <input type="hidden" id="editEqId">
+      <div class="form-group"><label class="form-label">Name</label><input id="editEqName" class="form-control" required></div>
+      <div class="grid grid-2">
+        <div class="form-group"><label class="form-label">Price (₹)</label><input id="editEqPrice" type="number" step="0.01" class="form-control" required></div>
+        <div class="form-group"><label class="form-label">Stock</label><input id="editEqStock" type="number" min="0" class="form-control" required></div>
+      </div>
+      <div class="grid grid-3">
+        <div class="form-group"><label class="form-label">Sponsor % Off</label><input id="editEqSponsorPct" type="number" min="0" max="70" class="form-control" required></div>
+        <div class="form-group"><label class="form-label">Member % Off</label><input id="editEqMemberPct" type="number" min="0" max="30" class="form-control" required></div>
+        <div class="form-group"><label class="form-label">Max Points</label><input id="editEqMaxPts" type="number" min="0" class="form-control" required></div>
+      </div>
+      <div class="form-group"><label class="form-label">Exclusive Tag</label><input id="editEqTag" class="form-control"></div>
+      <div style="display:flex; gap:10px; justify-content:end;">
+        <button type="button" class="btn btn-outline" onclick="document.getElementById('editEquipModal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Notifications Modal -->
+<div id="notifModal" class="modal-backdrop" onclick="this.classList.remove('open')">
+  <div class="modal-box" onclick="event.stopPropagation()">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h2 style="margin:0;">Platform Notifications</h2>
+      <button type="button" id="notifMarkAllBtn" class="btn btn-outline btn-sm">Mark All Read</button>
+    </div>
+    <div id="notifList"></div>
+    <button type="button" class="btn btn-outline" style="width:100%; margin-top:10px;" onclick="document.getElementById('notifModal').classList.remove('open')">Close</button>
   </div>
 </div>
 {% endblock %}
@@ -181,26 +293,46 @@
 {% block scripts %}
 <script>
 let activeAuditTxId = null;
+let overviewCache = { transactions: [], users: [] };
+let equipCache = [];
+
+function switchAdminTab(tabId) {
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+  const btn = document.querySelector(`.tab-btn[data-tab='${tabId}']`);
+  if (btn) btn.classList.add("active");
+  const panel = document.getElementById(tabId);
+  if (panel) panel.classList.add("active");
+}
 
 document.querySelectorAll(".tab-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById(btn.dataset.tab).classList.add("active");
-  });
+  btn.addEventListener("click", () => switchAdminTab(btn.dataset.tab));
 });
 
-async function loadAdminData() {
-  const [ov, eq] = await Promise.all([apiFetch("/api/admin/overview/"), apiFetch("/api/equipment/")]);
-  const s = ov.stats;
-  document.getElementById("kpiUsers").textContent = `${s.total_farmers} / ${s.total_buyers}`;
-  document.getElementById("kpiOpen").textContent = s.open_listings;
-  document.getElementById("kpiPendingAudit").textContent = s.pending_utr_audits;
-  document.getElementById("kpiGmv").textContent = formatINR(s.verified_gmv);
+function showAdminError(msg) {
+  const b = document.getElementById("adminErrorBanner");
+  b.style.display = "block";
+  b.textContent = msg;
+}
 
-  // Transactions audit table
-  document.getElementById("adminTxBody").innerHTML = (ov.transactions || [])
+function renderTransactionsTable() {
+  const q = (document.getElementById("txSearchInput")?.value || "").trim().toLowerCase();
+  const st = document.getElementById("txStatusFilter")?.value || "";
+  const rows = (overviewCache.transactions || []).filter((t) => {
+    if (st && t.verification_status !== st) return false;
+    if (q) {
+      const hay = `${t.receipt_number} ${t.utr_number} ${t.crop_name} ${t.buyer_name} ${t.farmer_name}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const tbody = document.getElementById("adminTxBody");
+  if (!rows.length) {
+    tbody.innerHTML = "<tr><td colspan='8' style='color:var(--muted);'>No matching transactions found.</td></tr>";
+    return;
+  }
+  tbody.innerHTML = rows
     .map((t) => {
       const cls = t.verification_status === "verified" ? "pill-green" : t.verification_status === "rejected" ? "pill-red" : "pill-amber";
       const canAudit = t.verification_status === "proof_submitted" || t.verification_status === "rejected";
@@ -214,19 +346,32 @@ async function loadAdminData() {
         <td>${t.utr_number ? `<code>${escapeHtml(t.utr_number)}</code>` : "—"}</td>
         <td><span class="pill ${cls}">${escapeHtml(t.verification_status.replace("_", " ").toUpperCase())}</span></td>
         <td style="display:flex; gap:6px; flex-wrap:wrap;">
-          ${canAudit ? `<button class="btn btn-indigo btn-sm" onclick='openAudit(${JSON.stringify(t).replace(/'/g, "&#39;")})'>Inspect &amp; Audit</button>` : (t.payment_screenshot_url ? `<a class="btn btn-outline btn-sm" target="_blank" href="${t.payment_screenshot_url}">Screenshot</a>` : "<span style='color:var(--muted)'>Awaiting</span>")}
+          ${canAudit ? `<button class="btn btn-indigo btn-sm" onclick="openAudit(${t.id})">Inspect &amp; Audit</button>` : (t.payment_screenshot_url ? `<a class="btn btn-outline btn-sm" target="_blank" href="${t.payment_screenshot_url}">Screenshot</a>` : "<span style='color:var(--muted)'>Awaiting</span>")}
           <a href="${t.invoice_url}" target="_blank" class="btn btn-primary btn-sm">Invoice</a>
         </td>
       </tr>`;
     })
     .join("");
+}
 
-  // Users table + refund buyer select
+function renderUsersTable() {
+  const q = (document.getElementById("userSearchInput")?.value || "").trim().toLowerCase();
+  const roleF = document.getElementById("userRoleFilter")?.value || "";
   const buyers = [];
-  document.getElementById("adminUsersBody").innerHTML = (ov.users || [])
-    .map((u) => {
-      if (u.role === "buyer") buyers.push(u);
-      return `
+  (overviewCache.users || []).forEach((u) => { if (u.role === "buyer") buyers.push(u); });
+
+  const rows = (overviewCache.users || []).filter((u) => {
+    if (roleF && u.role !== roleF) return false;
+    if (q) {
+      const hay = `${u.full_name} ${u.mobile} ${u.location} ${u.masked_aadhaar}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const tbody = document.getElementById("adminUsersBody");
+  tbody.innerHTML = rows.length
+    ? rows.map((u) => `
       <tr>
         <td><strong>${escapeHtml(u.full_name)}</strong></td>
         <td><span class="pill ${u.role === 'farmer' ? 'pill-green' : 'pill-amber'}">${escapeHtml(u.role.toUpperCase())}</span></td>
@@ -236,48 +381,167 @@ async function loadAdminData() {
         <td>${u.reward_points}</td>
         <td><span class="pill ${u.is_suspended ? 'pill-red' : 'pill-green'}">${u.is_suspended ? 'Suspended' : 'Active'}</span></td>
         <td><button class="btn btn-outline btn-sm" onclick="toggleUser(${u.id})">${u.is_suspended ? 'Activate' : 'Suspend'}</button></td>
-      </tr>`;
-    })
-    .join("");
+      </tr>`).join("")
+    : "<tr><td colspan='8' style='color:var(--muted);'>No matching users.</td></tr>";
 
-  document.getElementById("refundBuyerSelect").innerHTML = buyers
-    .map((b) => `<option value="${b.id}">${escapeHtml(b.full_name)} (${escapeHtml(b.mobile)})</option>`)
-    .join("");
-
-  document.getElementById("adminListingsBody").innerHTML = (ov.listings || [])
-    .map((l) => `<tr><td>${escapeHtml(l.crop_name)}</td><td>${escapeHtml(l.farmer_name)}</td><td>${formatINR(l.min_price)}</td><td>${formatINR(l.current_highest_bid)}</td><td><span class="pill pill-gray">${escapeHtml(l.status)}</span></td></tr>`)
-    .join("");
-
-  document.getElementById("adminBidsBody").innerHTML = (ov.bids || [])
-    .map((b) => `<tr><td>${escapeHtml(b.crop_name)}</td><td>${escapeHtml(b.buyer_name)}</td><td>${formatINR(b.amount)}</td><td><span class="pill pill-gray">${escapeHtml(b.status)}</span></td></tr>`)
-    .join("");
-
-  document.getElementById("adminWalletBody").innerHTML = (ov.wallet_transactions || [])
-    .map((w) => `<tr><td>${escapeHtml(w.buyer_name)}</td><td>${escapeHtml(w.tx_type.toUpperCase())}</td><td>${formatINR(w.amount)}</td><td><code>${escapeHtml(w.reference_code)}</code></td></tr>`)
-    .join("");
-
-  document.getElementById("adminEquipList").innerHTML = (eq.items || [])
-    .map((i) => `
-      <div style="border-bottom:1px solid var(--border); padding:10px 0; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <div>
-          <strong>${escapeHtml(i.name)}</strong> — ${formatINR(i.price)} → <strong style="color:var(--emerald);">${formatINR(i.discounted_price)}</strong><br>
-          <small style="color:var(--muted);">${i.sponsor_discount_pct}% Sponsor + ${i.member_discount_pct}% Member Exclusive (${escapeHtml(i.sponsor_name)}) • Stock: ${i.stock}</small>
-        </div>
-        <button class="btn btn-outline btn-sm" onclick="boostEquipmentDiscount(${i.id}, ${i.member_discount_pct}, ${i.stock})">+5% Off &amp; +10 Stock</button>
-      </div>`)
-    .join("");
+  document.getElementById("refundBuyerSelect").innerHTML = buyers.length
+    ? buyers.map((b) => `<option value="${b.id}">${escapeHtml(b.full_name)} (${escapeHtml(b.mobile)})</option>`).join("")
+    : "<option value=''>No buyers registered</option>";
 }
+
+async function loadOverviewSection() {
+  try {
+    const ov = await apiFetch("/api/admin/overview/");
+    overviewCache = ov;
+    const s = ov.stats;
+    document.getElementById("kpiUsers").textContent = `${s.total_farmers} / ${s.total_buyers}`;
+    document.getElementById("kpiUserStatus").textContent = `${s.active_users} / ${s.suspended_users}`;
+    document.getElementById("kpiListings").textContent = `${s.total_listings} / ${s.open_listings}`;
+    document.getElementById("kpiBids").textContent = s.total_bids;
+    document.getElementById("kpiCompleted").textContent = s.completed_transactions;
+    document.getElementById("kpiPendingAudit").textContent = s.pending_utr_audits;
+    document.getElementById("kpiWalletTx").textContent = s.total_wallet_transactions;
+    document.getElementById("kpiGmv").textContent = formatINR(s.verified_gmv);
+
+    renderTransactionsTable();
+    renderUsersTable();
+
+    const act = ov.recent_activities || [];
+    document.getElementById("adminActivityFeed").innerHTML = act.length
+      ? act.map((a) => `<div style="border-bottom:1px solid var(--border); padding:6px 0;"><strong>${escapeHtml(a.type.toUpperCase())}:</strong> ${escapeHtml(a.label)} <small style="color:var(--muted);">(${new Date(a.at).toLocaleString()})</small></div>`).join("")
+      : "No recent activities.";
+
+    document.getElementById("adminListingsBody").innerHTML = (ov.listings || []).length
+      ? ov.listings.map((l) => `<tr><td>${escapeHtml(l.crop_name)}</td><td>${escapeHtml(l.farmer_name)}</td><td>${formatINR(l.min_price)}</td><td>${formatINR(l.current_highest_bid)}</td><td><span class="pill pill-gray">${escapeHtml(l.status)}</span></td></tr>`).join("")
+      : "<tr><td colspan='5' style='color:var(--muted);'>No listings yet.</td></tr>";
+
+    document.getElementById("adminBidsBody").innerHTML = (ov.bids || []).length
+      ? ov.bids.map((b) => `<tr><td>${escapeHtml(b.crop_name)}</td><td>${escapeHtml(b.buyer_name)}</td><td>${formatINR(b.amount)}</td><td><span class="pill pill-gray">${escapeHtml(b.status)}</span></td></tr>`).join("")
+      : "<tr><td colspan='4' style='color:var(--muted);'>No bids yet.</td></tr>";
+
+    document.getElementById("adminWalletBody").innerHTML = (ov.wallet_transactions || []).length
+      ? ov.wallet_transactions.map((w) => `<tr><td>${escapeHtml(w.buyer_name)}</td><td>${escapeHtml(w.tx_type.toUpperCase())}</td><td>${formatINR(w.amount)}</td><td><code>${escapeHtml(w.reference_code)}</code></td></tr>`).join("")
+      : "<tr><td colspan='4' style='color:var(--muted);'>No wallet transactions yet.</td></tr>";
+
+    document.getElementById("adminWithdrawalsBody").innerHTML = (ov.withdrawals || []).length
+      ? ov.withdrawals.map((w) => `<tr><td><code>${escapeHtml(w.reference_code)}</code></td><td>${escapeHtml(w.farmer_name)}</td><td>${escapeHtml(w.destination_label)}</td><td><strong>${formatINR(w.amount)}</strong></td><td><span class="pill pill-green">${escapeHtml(w.status.toUpperCase())}</span></td><td>${new Date(w.created_at).toLocaleDateString()}</td></tr>`).join("")
+      : "<tr><td colspan='6' style='color:var(--muted);'>No farmer withdrawals yet.</td></tr>";
+  } catch (err) {
+    console.error("Overview load failed:", err);
+    showAdminError(`Failed to load Admin overview: ${err.message}`);
+  }
+}
+
+async function loadEquipmentSection() {
+  try {
+    const eq = await apiFetch("/api/equipment/");
+    equipCache = eq.items || [];
+    document.getElementById("adminEquipList").innerHTML = equipCache.length
+      ? equipCache.map((i) => `
+          <div style="border-bottom:1px solid var(--border); padding:10px 0; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <strong>${escapeHtml(i.name)}</strong> — ${formatINR(i.price)} → <strong style="color:var(--emerald);">${formatINR(i.discounted_price)}</strong><br>
+              <small style="color:var(--muted);">${i.sponsor_discount_pct}% Sponsor + ${i.member_discount_pct}% Member Exclusive (${escapeHtml(i.sponsor_name)}) • Stock: ${i.stock}</small>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openEditEquipment(${i.id})">Edit</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="boostEquipmentDiscount(${i.id}, ${i.member_discount_pct}, ${i.stock})">+5% &amp; +10 Stock</button>
+            </div>
+          </div>`).join("")
+      : "<p style='color:var(--muted);'>No equipment items configured.</p>";
+  } catch (err) {
+    console.error("Equipment load failed:", err);
+    document.getElementById("adminEquipList").innerHTML = `<p style='color:var(--danger);'>${escapeHtml(err.message)}</p>`;
+  }
+
+  try {
+    const ordersRes = await apiFetch("/api/equipment/orders/");
+    const orders = ordersRes.orders || [];
+    document.getElementById("adminEquipOrdersBody").innerHTML = orders.length
+      ? orders.map((o) => `<tr><td>${escapeHtml(o.buyer_name)}</td><td>${escapeHtml(o.item_name)}</td><td>${o.quantity}</td><td>${formatINR(o.final_payable)}</td><td style="color:var(--emerald);">${formatINR(o.total_saved)}</td><td><a href="/invoices/equipment/${o.id}/" target="_blank" class="btn btn-outline btn-sm">Invoice</a></td></tr>`).join("")
+      : "<tr><td colspan='6' style='color:var(--muted);'>No equipment orders yet.</td></tr>";
+  } catch (err) {
+    console.error("Equipment orders load failed:", err);
+  }
+}
+
+async function loadAdminReport() {
+  const rtype = document.getElementById("adminReportType").value || "trades";
+  try {
+    const rep = await apiFetch(`/api/reports/transactions/?report_type=${encodeURIComponent(rtype)}&format=json`);
+    const sum = rep.summary || {};
+    document.getElementById("adminReportSummary").innerHTML = Object.entries(sum)
+      .map(([k, v]) => `<div class="kpi-card"><div class="kpi-label">${escapeHtml(k.replace(/_/g, " "))}</div><div class="kpi-value" style="font-size:1.2rem;">${escapeHtml(String(v))}</div></div>`)
+      .join("");
+    document.getElementById("adminReportHead").innerHTML = `<tr>${(rep.headers || []).map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr>`;
+    const rows = rep.rows || [];
+    document.getElementById("adminReportBody").innerHTML = rows.length
+      ? rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(String(c))}</td>`).join("")}</tr>`).join("")
+      : `<tr><td colspan="${(rep.headers || []).length || 1}" style="color:var(--muted);">No records for this report.</td></tr>`;
+  } catch (err) {
+    showToast(`Report load error: ${err.message}`, "error");
+  }
+}
+
+function downloadAdminReportCsv() {
+  const rtype = document.getElementById("adminReportType").value || "trades";
+  window.location.href = `/api/reports/transactions/?report_type=${encodeURIComponent(rtype)}&format=csv`;
+}
+
+function openEditEquipment(itemId) {
+  const item = equipCache.find((x) => x.id === itemId);
+  if (!item) return;
+  document.getElementById("editEqId").value = item.id;
+  document.getElementById("editEqName").value = item.name;
+  document.getElementById("editEqPrice").value = item.price;
+  document.getElementById("editEqStock").value = item.stock;
+  document.getElementById("editEqSponsorPct").value = item.sponsor_discount_pct;
+  document.getElementById("editEqMemberPct").value = item.member_discount_pct;
+  document.getElementById("editEqMaxPts").value = item.max_points_redeemable;
+  document.getElementById("editEqTag").value = item.exclusive_tag || "";
+  document.getElementById("editEquipModal").classList.add("open");
+}
+
+document.getElementById("editEquipForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = document.getElementById("editEqId").value;
+  try {
+    await apiFetch(`/api/equipment/${id}/`, {
+      method: "PATCH",
+      body: {
+        name: document.getElementById("editEqName").value.trim(),
+        price: document.getElementById("editEqPrice").value,
+        stock: document.getElementById("editEqStock").value,
+        sponsor_discount_pct: document.getElementById("editEqSponsorPct").value,
+        member_discount_pct: document.getElementById("editEqMemberPct").value,
+        max_points_redeemable: document.getElementById("editEqMaxPts").value,
+        exclusive_tag: document.getElementById("editEqTag").value.trim(),
+      },
+    });
+    document.getElementById("editEquipModal").classList.remove("open");
+    showToast("Equipment updated!", "success");
+    await loadEquipmentSection();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
 
 async function boostEquipmentDiscount(itemId, curMemberPct, curStock) {
-  await apiFetch(`/api/equipment/${itemId}/`, {
-    method: "PATCH",
-    body: { member_discount_pct: Math.min(30, curMemberPct + 5), stock: curStock + 10 },
-  });
-  showToast("Updated exclusive discount & stock!", "success");
-  await loadAdminData();
+  try {
+    await apiFetch(`/api/equipment/${itemId}/`, {
+      method: "PATCH",
+      body: { member_discount_pct: Math.min(30, curMemberPct + 5), stock: curStock + 10 },
+    });
+    showToast("Updated exclusive discount & stock!", "success");
+    await loadEquipmentSection();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
-function openAudit(tx) {
+function openAudit(txId) {
+  const tx = (overviewCache.transactions || []).find((x) => x.id === txId);
+  if (!tx) return;
   activeAuditTxId = tx.id;
   document.getElementById("auditDetails").innerHTML =
     `<strong>Receipt:</strong> ${escapeHtml(tx.receipt_number)} | <strong>Amount:</strong> ${formatINR(tx.amount)}<br>` +
@@ -294,16 +558,20 @@ async function submitAudit(decision) {
     });
     document.getElementById("auditModal").classList.remove("open");
     showToast(`Transaction ${decision === 'verify' ? 'verified & closed' : 'rejected'}!`, decision === 'verify' ? "success" : "info");
-    await loadAdminData();
+    await Promise.all([loadOverviewSection(), loadAdminReport()]);
   } catch (err) {
     showToast(err.message, "error");
   }
 }
 
 async function toggleUser(userId) {
-  await apiFetch(`/api/admin/users/${userId}/toggle-status/`, { method: "POST" });
-  showToast("User status updated.", "success");
-  await loadAdminData();
+  try {
+    await apiFetch(`/api/admin/users/${userId}/toggle-status/`, { method: "POST" });
+    showToast("User status updated.", "success");
+    await loadOverviewSection();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 document.getElementById("refundForm").addEventListener("submit", async (e) => {
@@ -319,7 +587,7 @@ document.getElementById("refundForm").addEventListener("submit", async (e) => {
     });
     showToast("Refund credited to buyer wallet!", "success");
     e.target.reset();
-    await loadAdminData();
+    await loadOverviewSection();
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -327,25 +595,32 @@ document.getElementById("refundForm").addEventListener("submit", async (e) => {
 
 document.getElementById("addEquipForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const body = Object.fromEntries(new FormData(e.target).entries());
+  const fd = new FormData(e.target);
   try {
-    await apiFetch("/api/equipment/", { method: "POST", body });
+    await apiFetch("/api/equipment/", { method: "POST", body: fd });
     showToast("Equipment added!", "success");
     e.target.reset();
-    await loadAdminData();
+    await loadEquipmentSection();
   } catch (err) {
     showToast(err.message, "error");
   }
 });
 
+const notifCenter = initNotificationCenter((tabId) => switchAdminTab(tabId));
+
 connectLiveStream({
   payment_proof_submitted: () => {
     showToast("New payment screenshot + UTR waiting in audit queue!", "info");
-    loadAdminData();
+    loadOverviewSection();
+    notifCenter.refresh();
   },
-  bid_placed: () => loadAdminData(),
+  bid_placed: () => loadOverviewSection(),
+  notification: () => notifCenter.refresh(),
 });
 
-loadAdminData();
+// Load sections independently so one section error never breaks the whole dashboard
+loadOverviewSection();
+loadEquipmentSection();
+loadAdminReport();
 </script>
 {% endblock %}

@@ -79,12 +79,100 @@ function connectLiveStream(handlers = {}) {
       }
     });
   });
+  es.onerror = () => {
+    console.warn("SSE stream reconnecting or session expired.");
+  };
   return es;
 }
 
 async function logoutUser(redirectUrl = "/") {
-  await apiFetch("/api/auth/logout/", { method: "POST" });
+  try {
+    await apiFetch("/api/auth/logout/", { method: "POST" });
+  } catch (err) {
+    console.warn("Logout notice:", err);
+  }
   window.location.href = redirectUrl;
+}
+
+/* Role-Scoped Database Notification Center */
+function initNotificationCenter(onNavigateTab = null) {
+  const bellBtn = document.getElementById("notifBellBtn");
+  const badge = document.getElementById("notifBadge");
+  const modal = document.getElementById("notifModal");
+  const listEl = document.getElementById("notifList");
+  const markAllBtn = document.getElementById("notifMarkAllBtn");
+  if (!bellBtn || !modal || !listEl) return { refresh: async () => {} };
+
+  async function refresh() {
+    try {
+      const data = await apiFetch("/api/notifications/");
+      if (badge) {
+        badge.textContent = data.unread_count || 0;
+        badge.style.display = data.unread_count > 0 ? "inline-flex" : "none";
+      }
+      const items = data.notifications || [];
+      if (!items.length) {
+        listEl.innerHTML = "<p style='color:var(--muted);'>No notifications yet.</p>";
+        return;
+      }
+      listEl.innerHTML = items
+        .map((n) => `
+          <div style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; ${n.is_read ? 'opacity:0.75;' : 'border-color:var(--emerald);'}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <strong>${escapeHtml(n.title)}</strong>
+              <span class="pill ${n.is_read ? 'pill-gray' : 'pill-green'}">${n.is_read ? 'Read' : 'New'}</span>
+            </div>
+            <div style="font-size:0.86rem; color:var(--muted); margin:4px 0;">${escapeHtml(n.message)}</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; color:var(--muted);">
+              <span>${new Date(n.created_at).toLocaleString()}</span>
+              <div style="display:flex; gap:6px;">
+                ${n.link_tab && onNavigateTab ? `<button type="button" class="btn btn-outline btn-sm" data-notif-tab="${escapeHtml(n.link_tab)}" data-notif-id="${n.id}">Open</button>` : ""}
+                ${!n.is_read ? `<button type="button" class="btn btn-primary btn-sm" data-notif-read="${n.id}">Mark Read</button>` : ""}
+              </div>
+            </div>
+          </div>
+        `)
+        .join("");
+
+      listEl.querySelectorAll("[data-notif-read]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          await apiFetch("/api/notifications/read/", {
+            method: "POST",
+            body: { notification_id: Number(b.getAttribute("data-notif-read")) },
+          });
+          await refresh();
+        });
+      });
+      listEl.querySelectorAll("[data-notif-tab]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const tab = b.getAttribute("data-notif-tab");
+          const nid = Number(b.getAttribute("data-notif-id"));
+          await apiFetch("/api/notifications/read/", { method: "POST", body: { notification_id: nid } });
+          modal.classList.remove("open");
+          if (onNavigateTab) onNavigateTab(tab);
+          await refresh();
+        });
+      });
+    } catch (err) {
+      console.warn("Notifications load failed:", err);
+    }
+  }
+
+  bellBtn.addEventListener("click", async () => {
+    modal.classList.add("open");
+    await refresh();
+  });
+
+  if (markAllBtn) {
+    markAllBtn.addEventListener("click", async () => {
+      await apiFetch("/api/notifications/read/", { method: "POST", body: {} });
+      showToast("All notifications marked as read.", "success");
+      await refresh();
+    });
+  }
+
+  refresh();
+  return { refresh };
 }
 
 /* SVG Line Chart for Market Intelligence */

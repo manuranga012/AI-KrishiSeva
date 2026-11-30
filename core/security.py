@@ -13,8 +13,11 @@ from functools import wraps
 from typing import Any, Callable, Optional, Tuple
 
 from django.conf import settings
+from django.contrib.auth import logout
 from django.http import JsonResponse
 from django.shortcuts import redirect
+from django.urls import reverse
+from urllib.parse import quote
 
 from .models import User
 
@@ -199,8 +202,28 @@ def api_role_required(*allowed_roles: str) -> Callable:
     return decorator
 
 
+def get_dashboard_url_for_role(role: str) -> str:
+    return {
+        User.Role.FARMER: "/farmer/dashboard/",
+        User.Role.BUYER: "/buyer/dashboard/",
+        User.Role.ADMIN: "/admin/dashboard/",
+    }.get(role, "/")
+
+
+def is_safe_next_url_for_role(next_url: str, role: str) -> bool:
+    """Allows relative redirect targets only if authorized for the user's role."""
+    if not next_url or not next_url.startswith("/") or next_url.startswith("//"):
+        return False
+    allowed_prefixes = {
+        User.Role.FARMER: ("/farmer/", "/invoices/", "/api/docs/"),
+        User.Role.BUYER: ("/buyer/", "/invoices/", "/api/docs/"),
+        User.Role.ADMIN: ("/admin/", "/invoices/", "/api/docs/"),
+    }.get(role, ())
+    return any(next_url.startswith(p) for p in allowed_prefixes)
+
+
 def page_role_required(expected_role: str) -> Callable:
-    """Decorator for HTML dashboard views redirecting unauthenticated/wrong-role users."""
+    """Decorator for HTML dashboard views enforcing role auth & safe redirects."""
     login_routes = {
         User.Role.FARMER: "login_farmer",
         User.Role.BUYER: "login_buyer",
@@ -212,16 +235,16 @@ def page_role_required(expected_role: str) -> Callable:
         def wrapper(request, *args, **kwargs):
             user = request.user
             if not user.is_authenticated:
-                return redirect(login_routes.get(expected_role, "landing"))
+                login_url = reverse(login_routes.get(expected_role, "landing"))
+                full_path = request.get_full_path()
+                if is_safe_next_url_for_role(full_path, expected_role):
+                    return redirect(f"{login_url}?next={quote(full_path)}")
+                return redirect(login_url)
             if user.is_suspended:
-                return redirect("landing")
+                logout(request)
+                return redirect("/?suspended=1")
             if user.role != expected_role:
-                dashboard_routes = {
-                    User.Role.FARMER: "farmer_dashboard",
-                    User.Role.BUYER: "buyer_dashboard",
-                    User.Role.ADMIN: "admin_dashboard",
-                }
-                return redirect(dashboard_routes.get(user.role, "landing"))
+                return redirect(get_dashboard_url_for_role(user.role))
             return view_func(request, *args, **kwargs)
         return wrapper
     return decorator

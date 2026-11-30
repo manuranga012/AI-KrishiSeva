@@ -20,10 +20,18 @@
       </a>
       <div class="nav-actions">
         {% block nav_links %}
-
-        <a href="/login/farmer/" class="btn btn-primary btn-sm">Farmer Login</a>
-        <a href="/login/buyer/" class="btn btn-amber btn-sm">Buyer Login</a>
-        <a href="/login/admin/" class="btn btn-indigo btn-sm">Admin Login</a>
+          {% if request.user.is_authenticated %}
+            <span class="pill {% if request.user.role == 'farmer' %}pill-green{% elif request.user.role == 'buyer' %}pill-amber{% else %}pill-indigo{% endif %}">
+              {{ request.user.role|title }}: {{ request.user.full_name|default:request.user.username }}
+            </span>
+            <a href="/{{ request.user.role }}/dashboard/" class="btn btn-primary btn-sm">My Dashboard</a>
+            <button type="button" class="btn btn-outline btn-sm" onclick="logoutUser('/')">Logout</button>
+          {% else %}
+            <a href="/register/farmer/" class="btn btn-outline btn-sm">Register Free</a>
+            <a href="/login/farmer/" class="btn btn-primary btn-sm">Farmer Login</a>
+            <a href="/login/buyer/" class="btn btn-amber btn-sm">Buyer Login</a>
+            <a href="/login/admin/" class="btn btn-indigo btn-sm">Admin Login</a>
+          {% endif %}
         {% endblock %}
       </div>
     </div>

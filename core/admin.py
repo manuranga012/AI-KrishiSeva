@@ -7,6 +7,7 @@ from .models import (
     EquipmentOrder,
     FarmerWithdrawal,
     MarketPriceRecord,
+    Notification,
     RewardPointLedger,
     Transaction,
     User,
@@ -19,6 +20,7 @@ admin.site.register(CropListing)
 admin.site.register(Bid)
 admin.site.register(Transaction)
 admin.site.register(FarmerWithdrawal)
+admin.site.register(Notification)
 admin.site.register(Wallet)
 admin.site.register(WalletTransaction)
 admin.site.register(RewardPointLedger)

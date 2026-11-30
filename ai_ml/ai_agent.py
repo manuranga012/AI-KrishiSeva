@@ -91,14 +91,14 @@ def _detect_crop(text: str) -> Optional[str]:
 def parse_voice_listing(text: str) -> Optional[Dict[str, Any]]:
     """
     Extracts structured crop listing fields from natural spoken text, e.g.:
-    'Sell 10 quintal tomato for 22000', '10 क्विंटल टमाटर 22000 में बेचो',
-    '10 ಕ್ವಿಂಟಾಲ್ ಟೊಮೆಟೊ 22000 ರೂಪಾಯಿಗೆ ಮಾರಾಟ'.
+    - 'Sell 10 quintal tomato for 22000'
+    - 'ನನ್ನ ಬಳಿ 10 ಕ್ವಿಂಟಾಲ್ ಟೊಮೆಟೊ ಇದೆ, ಮಾರಾಟಕ್ಕೆ ಪಟ್ಟಿ ಮಾಡಿ.' (missing price -> asks user)
     """
     crop = _detect_crop(text)
-    numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)]
-    if not crop or not numbers:
+    if not crop:
         return None
 
+    numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)]
     lower = text.lower()
     unit = "Quintal"
     if any(u in lower for u in ("kg", "kilo", "किलो", "ಕೆಜಿ")):
@@ -112,12 +112,17 @@ def parse_voice_listing(text: str) -> Optional[Dict[str, Any]]:
     elif re.search(r"\bgrade\s*c\b|ग्रेड\s*c|ಗ್ರೇಡ್\s*c", lower):
         grade = "C"
 
-    quantity = numbers[0]
-    if len(numbers) >= 2:
-        min_price = max(numbers[1], 100.0)
-    else:
-        forecast = predict_crop_price(crop, grade)
-        min_price = round(forecast["predicted_modal_price"] * quantity, 0)
+    missing_fields: list[str] = []
+    quantity: Optional[float] = numbers[0] if numbers else None
+    min_price: Optional[float] = max(numbers[1], 100.0) if len(numbers) >= 2 else None
+
+    if quantity is None:
+        missing_fields.append("quantity")
+    if min_price is None:
+        missing_fields.append("min_price")
+
+    forecast = predict_crop_price(crop, grade)
+    suggested_total = round(forecast["predicted_modal_price"] * (quantity or 10.0), 0)
 
     return {
         "crop_name": crop,
@@ -125,7 +130,9 @@ def parse_voice_listing(text: str) -> Optional[Dict[str, Any]]:
         "quantity": quantity,
         "unit": unit,
         "quality_grade": grade,
-        "min_price": round(min_price, 0),
+        "min_price": round(min_price, 0) if min_price is not None else None,
+        "suggested_min_price": suggested_total,
+        "missing_fields": missing_fields,
     }
 
 
@@ -133,6 +140,12 @@ def _detect_intent(text: str, action_hint: str = "") -> str:
     if action_hint:
         return action_hint
     lower = text.lower()
+    if any(w in lower for w in ("profit", "expense", "transport", "commission", "calculator", "मुनाफा", "खर्च", "ಲಾಭ", "ಖರ್ಚು")):
+        return "profitability_nav"
+    if any(w in lower for w in ("buyer", "who bid", "highest buyer", "खरीदार", "ಖರೀದಿದಾರ")):
+        return "buyer_check"
+    if any(w in lower for w in ("transaction", "deal status", "order status", "लेनदेन", "ವಹಿವಾಟು")):
+        return "transaction_status"
     if any(w in lower for w in ("summary", "status", "dashboard", "my account", "सारांश", "मेरा खाता", "ವಿವರ", "ಸಾರಾಂಶ")):
         return "dashboard_summary"
     if any(w in lower for w in ("login", "register", "sign in", "aadhaar", "otp", "लॉगिन", "आधार", "ಲಾಗಿನ್", "ಆಧಾರ್")):
@@ -270,16 +283,62 @@ def generate_ai_reply(
         parsed = parse_voice_listing(text)
         if parsed:
             ui_action = {"type": "fill_listing", "fields": parsed}
-            fallback_reply = get_template(lang_code, "voice_crop_filled").format(
-                quantity=parsed["quantity"],
-                unit=parsed["unit"],
-                crop=parsed["crop_name"],
-                grade=parsed["quality_grade"],
-                min_price=int(parsed["min_price"]),
-            )
+            missing = parsed.get("missing_fields") or []
+            if "quantity" in missing:
+                fallback_reply = get_template(lang_code, "voice_crop_missing_qty").format(crop=parsed["crop_name"])
+            elif "min_price" in missing:
+                fallback_reply = get_template(lang_code, "voice_crop_missing_price").format(
+                    quantity=parsed["quantity"],
+                    unit=parsed["unit"],
+                    crop=parsed["crop_name"],
+                    suggested_price=int(parsed["suggested_min_price"]),
+                )
+            else:
+                fallback_reply = get_template(lang_code, "voice_crop_filled").format(
+                    quantity=parsed["quantity"],
+                    unit=parsed["unit"],
+                    crop=parsed["crop_name"],
+                    grade=parsed["quality_grade"],
+                    min_price=int(parsed["min_price"]),
+                )
         else:
             fallback_reply = get_template(lang_code, "list_guide")
             ui_action = {"type": "navigate_tab", "tab": "tabListings"}
+    elif intent == "profitability_nav":
+        ui_action = {"type": "navigate_tab", "tab": "tabProfit"}
+        fallback_reply = (
+            "Opening the AI Farmer Profitability Analyzer. Enter your mandi price, direct bid, "
+            "transportation, loading/unloading, and commission expenses to see your exact net profit comparison."
+        )
+    elif intent == "buyer_check":
+        active_buyers = User.objects.filter(role=User.Role.BUYER, is_suspended=False).count()
+        if user_listing and user_listing.bids.exists():
+            top_bid = user_listing.bids.select_related("buyer").order_by("-amount").first()
+            b_name = top_bid.buyer.business_name or top_bid.buyer.full_name
+            ref_total = round(forecast["current_avg_modal"] * float(user_listing.quantity), 0)
+            diff_note = "above" if float(top_bid.amount) >= ref_total else "below"
+            fallback_reply = (
+                f"There are {active_buyers} verified buyers on the platform. On your {user_listing.crop_name} lot "
+                f"({user_listing.quantity} {user_listing.unit}), {b_name} offers the highest bid at INR {float(top_bid.amount):.0f}, "
+                f"which is {diff_note} the sample mandi reference total of INR {ref_total:.0f}. Remember to deduct transport/loading costs."
+            )
+        else:
+            fallback_reply = f"There are {active_buyers} verified buyers currently active, and no bids have been placed on your selected lot yet."
+    elif intent == "transaction_status":
+        tx_qs = Transaction.objects.select_related("listing")
+        if user and user.role == User.Role.FARMER:
+            tx_qs = tx_qs.filter(farmer=user)
+        elif user and user.role == User.Role.BUYER:
+            tx_qs = tx_qs.filter(buyer=user)
+        latest_tx = tx_qs.order_by("-created_at").first()
+        if latest_tx:
+            fallback_reply = (
+                f"Latest deal {latest_tx.receipt_number} ({latest_tx.listing.crop_name}, INR {float(latest_tx.amount):.0f}) "
+                f"is currently '{latest_tx.get_verification_status_display()}'."
+            )
+        else:
+            fallback_reply = "No accepted crop trade transactions found yet."
+        ui_action = {"type": "navigate_tab", "tab": "tabSales"}
     elif intent == "earnings_check":
         fallback_reply = get_template(lang_code, "earnings_summary").format(
             available=int(earnings["available"]),

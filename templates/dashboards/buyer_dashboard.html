@@ -5,7 +5,8 @@
   <span class="pill pill-amber">Buyer: {{ user.business_name|default:user.full_name }}</span>
   <span class="pill pill-gray">Aadhaar: {{ user.masked_aadhaar }}</span>
   <span class="pill pill-green"><span class="live-dot"></span> Live Auctions</span>
-  <button class="btn btn-outline btn-sm" onclick="logoutUser('/login/buyer/')">Logout</button>
+  <button id="notifBellBtn" type="button" class="btn btn-outline btn-sm">Alerts (<span id="notifBadge">0</span>)</button>
+  <button type="button" class="btn btn-outline btn-sm" onclick="logoutUser('/')">Logout</button>
 {% endblock %}
 
 {% block content %}
@@ -98,8 +99,8 @@
   <div id="tabWallet" class="tab-panel">
     <div class="grid grid-2" style="align-items:start;">
       <div class="card">
-        <h2 style="margin-top:0;">Buyer Prepaid Wallet (Sandbox Gateway)</h2>
-        <p style="color:var(--muted); font-size:0.9rem;">Funding your wallet is optional until a purchase or payment occurs.</p>
+        <h2 style="margin-top:0;">Buyer Prepaid Wallet (Simulated Demo Sandbox)</h2>
+        <p style="color:var(--muted); font-size:0.9rem;">Demo simulation only: test-mode top-ups credit simulated funds locally without live banking/payment gateway settlement. Funding is optional until you settle a won deal.</p>
         <div class="kpi-value" style="color:var(--emerald); margin-bottom:14px;" id="walletCardBal">₹0.00</div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
           <button class="btn btn-outline btn-sm" onclick="topupWallet(5000)">+ ₹5,000</button>
@@ -136,7 +137,8 @@
         </div>
         <button id="bLoadIntelBtn" class="btn btn-amber">Check Price Forecast</button>
       </div>
-      <div id="bIntelSummary" class="grid grid-4" style="margin-bottom:16px;"></div>
+      <div id="bIntelSummary" class="grid grid-4" style="margin-bottom:12px;"></div>
+      <div id="bIntelMetaNote" class="alert-banner alert-info" style="margin-bottom:14px;">Loading forecast methodology &amp; data source details...</div>
       <div class="grid grid-2">
         <div class="card" style="box-shadow:none;"><div id="bIntelChart"></div></div>
         <div class="card" style="box-shadow:none;"><div id="bIntelMandis"></div></div>
@@ -179,9 +181,19 @@
         <label class="form-label">Your Bid Amount (₹) *</label>
         <input id="bidAmountInput" type="number" step="1" class="form-control" required>
       </div>
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label class="form-label">Requested Quantity</label>
+          <input id="bidQtyInput" type="number" step="0.1" min="0.1" class="form-control" placeholder="e.g., 10">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Delivery / Pickup Terms</label>
+          <input id="bidDeliveryInput" type="text" class="form-control" placeholder="Farm-gate pickup within 24 hrs">
+        </div>
+      </div>
       <div class="form-group">
         <label class="form-label">Optional Note to Farmer</label>
-        <input id="bidNoteInput" type="text" class="form-control" placeholder="Pickup within 24 hours">
+        <input id="bidNoteInput" type="text" class="form-control" placeholder="Pickup within 24 hours, immediate UPI/NEFT">
       </div>
       <div style="display:flex; gap:10px; justify-content:end;">
         <button type="button" class="btn btn-outline" onclick="closeModal('bidModal')">Cancel</button>
@@ -224,6 +236,31 @@
     </form>
   </div>
 </div>
+
+<!-- Inspect Lot & Bid History Modal -->
+<div id="inspectLotModal" class="modal-backdrop">
+  <div class="modal-box" style="max-width:720px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+      <h2 id="inspectLotTitle" style="margin:0;">Crop Lot Details &amp; Live Bids</h2>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('inspectLotModal')">Close</button>
+    </div>
+    <div id="inspectLotBody" style="margin-top:12px;">Loading lot details...</div>
+  </div>
+</div>
+
+<!-- Notification Center Modal -->
+<div id="notifModal" class="modal-backdrop">
+  <div class="modal-box" style="max-width:600px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+      <h2 style="margin:0;">Alerts &amp; Auction Notifications</h2>
+      <div style="display:flex; gap:8px;">
+        <button type="button" id="notifMarkAllBtn" class="btn btn-outline btn-sm">Mark all read</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('notifModal')">Close</button>
+      </div>
+    </div>
+    <div id="notifList" style="max-height:420px; overflow:auto;">Loading alerts...</div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -231,13 +268,13 @@
 <script>
 const LANGUAGES = JSON.parse(document.getElementById("buyerLanguagesData").textContent);
 
+function switchBuyerTab(tabId) {
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === tabId));
+}
+
 document.querySelectorAll(".tab-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById(btn.dataset.tab).classList.add("active");
-  });
+  btn.addEventListener("click", () => switchBuyerTab(btn.dataset.tab));
 });
 
 function closeModal(id) {
@@ -275,36 +312,80 @@ async function loadMarketplace() {
           <span>Min: <strong>${formatINR(l.min_price)}</strong></span>
           <span>Top Bid: <strong style="color:var(--emerald);">${formatINR(l.current_highest_bid)}</strong></span>
         </div>
-        <button class="btn btn-amber" style="width:100%;" onclick='openBidModal(${l.id}, "${escapeHtml(l.crop_name)}", ${l.min_price}, ${l.current_highest_bid}, ${nextSuggest})'>
-          Place / Raise Bid
-        </button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-outline" style="flex:1;" onclick='inspectLot(${l.id})'>View Lot &amp; Bids (${l.bid_count})</button>
+          <button type="button" class="btn btn-amber" style="flex:1;" onclick='openBidModal(${l.id}, "${escapeHtml(l.crop_name)}", ${l.min_price}, ${l.current_highest_bid}, ${nextSuggest}, ${l.quantity})'>
+            Place / Raise Bid
+          </button>
+        </div>
       </div>`;
     })
     .join("");
 }
 
-function openBidModal(id, cropName, minP, highP, suggest) {
+function openBidModal(id, cropName, minP, highP, suggest, lotQty) {
   document.getElementById("bidListingId").value = id;
   document.getElementById("bidModalSummary").textContent =
     `${cropName} — Minimum Reserve: ${formatINR(minP)} | Current Highest Bid: ${formatINR(highP)}`;
   document.getElementById("bidAmountInput").value = suggest;
+  document.getElementById("bidQtyInput").value = lotQty || "";
+  document.getElementById("bidDeliveryInput").value = "Farm-gate pickup within 24 hours";
   document.getElementById("bidModal").classList.add("open");
+}
+
+async function inspectLot(listingId) {
+  document.getElementById("inspectLotBody").innerHTML = "<p style='color:var(--muted)'>Loading lot details...</p>";
+  document.getElementById("inspectLotModal").classList.add("open");
+  try {
+    const data = await apiFetch(`/api/listings/${listingId}/`);
+    const l = data.listing;
+    const bids = data.bids || [];
+    document.getElementById("inspectLotTitle").textContent = `${l.crop_name} (Grade ${l.quality_grade}) — ${l.quantity} ${l.unit}`;
+    const bidsHtml = bids.length
+      ? bids.map((b) => `
+          <div style="display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--border);">
+            <div>
+              <strong>${escapeHtml(b.buyer_name)}</strong> (${escapeHtml(b.status.toUpperCase())})<br>
+              <span style="font-size:0.82rem; color:var(--muted);">
+                ${b.quantity_requested ? `Qty: ${b.quantity_requested} ${escapeHtml(l.unit)} • ` : ""}
+                ${b.delivery_terms ? `${escapeHtml(b.delivery_terms)}` : escapeHtml(b.note || "Standard terms")}
+              </span>
+            </div>
+            <strong>${formatINR(b.amount)}</strong>
+          </div>`).join("")
+      : "<p style='color:var(--muted)'>No bids placed on this lot yet. Be the first bidder!</p>";
+    document.getElementById("inspectLotBody").innerHTML = `
+      ${l.photo_url ? `<img src="${l.photo_url}" style="width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin-bottom:10px;" alt="${escapeHtml(l.crop_name)}">` : ""}
+      <div style="font-size:0.9rem; margin-bottom:10px;">
+        <strong>Farmer:</strong> ${escapeHtml(l.farmer_name)} (${escapeHtml(l.location)})<br>
+        <strong>Min Reserve:</strong> ${formatINR(l.min_price)} | <strong>Highest Bid:</strong> ${formatINR(l.current_highest_bid)}
+        ${l.description ? `<p style="color:var(--muted); margin:6px 0 0;">${escapeHtml(l.description)}</p>` : ""}
+      </div>
+      <h3 style="margin:10px 0 6px;">Bid History (${bids.length})</h3>
+      ${bidsHtml}
+    `;
+  } catch (err) {
+    document.getElementById("inspectLotBody").innerHTML = `<div class="alert-banner alert-error">${escapeHtml(err.message)}</div>`;
+  }
 }
 
 document.getElementById("placeBidForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const id = document.getElementById("bidListingId").value;
   try {
+    const qtyVal = document.getElementById("bidQtyInput").value;
     await apiFetch(`/api/listings/${id}/bid/`, {
       method: "POST",
       body: {
         amount: document.getElementById("bidAmountInput").value,
+        quantity_requested: qtyVal ? Number(qtyVal) : null,
+        delivery_terms: document.getElementById("bidDeliveryInput").value,
         note: document.getElementById("bidNoteInput").value,
       },
     });
     closeModal("bidModal");
     showToast("Live bid placed!", "success");
-    await loadMarketplace();
+    await Promise.all([loadMarketplace(), buyerNotifCenter.refresh()]);
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -432,11 +513,17 @@ async function loadBuyerIntel(crop = "Tomato") {
   }
   const df = data.demand_forecast || {};
   document.getElementById("bIntelSummary").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Current Avg</div><div class="kpi-value">${formatINR(data.current_avg_modal)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">ML Forecast</div><div class="kpi-value" style="color:var(--emerald);">${formatINR(data.predicted_modal_price)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Sample Mandi Avg</div><div class="kpi-value">${formatINR(data.current_avg_modal)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ML Price Estimate (${escapeHtml(data.forecast_horizon || '7-14d')})</div><div class="kpi-value" style="color:var(--emerald);">${formatINR(data.predicted_modal_price)}</div></div>
     <div class="kpi-card"><div class="kpi-label">Demand Score</div><div class="kpi-value" style="font-size:1.25rem;">${escapeHtml(df.demand_level || data.trend)} (${df.demand_score || 70}/100)</div></div>
     <div class="kpi-card"><div class="kpi-label">Recommended Mandi</div><div class="kpi-value" style="font-size:1.15rem;">${escapeHtml(data.best_mandi)}</div></div>
   `;
+  const confText = data.confidence_pct !== null && data.confidence_pct !== undefined
+    ? `Fit R²: <strong>${data.confidence_pct}%</strong>`
+    : `Fit Confidence: <strong>Not reported (insufficient historical records)</strong>`;
+  document.getElementById("bIntelMetaNote").innerHTML =
+    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Seeded Sample')} • ${confText}<br>` +
+    `<span>${escapeHtml(data.confidence_note || '')} ${escapeHtml(data.disclaimer || '')}</span>`;
   renderMarketChart(document.getElementById("bIntelChart"), data.historical_series);
   renderMandiBars(document.getElementById("bIntelMandis"), data.mandi_comparison);
   renderDemandRecommendations(document.getElementById("bIntelRecommendations"), data, (pickedCrop) => {
@@ -448,21 +535,24 @@ document.getElementById("bLoadIntelBtn").addEventListener("click", () => {
   loadBuyerIntel(document.getElementById("bIntelCrop").value);
 });
 
+const buyerNotifCenter = initNotificationCenter((tabId) => switchBuyerTab(tabId));
+
 connectLiveStream({
   listing_created: () => loadMarketplace(),
   bid_placed: () => loadMarketplace(),
   bid_accepted: async () => {
     showToast("A bid was accepted! Check Won Bids tab to submit Payment Screenshot & UTR.", "info");
-    await Promise.all([loadMarketplace(), loadTransactions()]);
+    await Promise.all([loadMarketplace(), loadTransactions(), buyerNotifCenter.refresh()]);
   },
   payment_verified: async () => {
     showToast("Your UTR payment proof was verified by Admin! +50 points credited.", "success");
-    await loadTransactions();
+    await Promise.all([loadTransactions(), buyerNotifCenter.refresh()]);
   },
   payment_rejected: async () => {
     showToast("Payment proof was rejected. Please re-submit clear screenshot & UTR.", "error");
-    await Promise.all([loadTransactions(), loadWallet()]);
+    await Promise.all([loadTransactions(), loadWallet(), buyerNotifCenter.refresh()]);
   },
+  notification: () => buyerNotifCenter.refresh(),
 });
 
 loadMarketplace();

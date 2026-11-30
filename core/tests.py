@@ -10,7 +10,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from PIL import Image
 
-from core.models import CropListing, EquipmentItem, MarketPriceRecord, Transaction, User
+from core.models import CropListing, EquipmentItem, MarketPriceRecord, Notification, Transaction, User
+from core.realtime import event_bus
+from core.services import award_points
 
 
 def _make_test_image(name="proof.png") -> SimpleUploadedFile:
@@ -359,3 +361,267 @@ class AgriConnectEndToEndTests(TestCase):
             self.assertEqual(csv_resp.status_code, 200)
             self.assertIn("text/csv", csv_resp["Content-Type"])
             self.assertIn(f"ai_krishiseva_{rtype}_report.csv", csv_resp["Content-Disposition"])
+
+    def test_session_redirects_logout_and_suspended_enforcement(self):
+        farmer_c = Client()
+        buyer_c = Client()
+        admin_c = Client()
+
+        # Public landing page accessible when logged out
+        pub = Client().get("/")
+        self.assertEqual(pub.status_code, 200)
+        self.assertIn(b"Register Free", pub.content)
+        self.assertIn(b"Farmer Login", pub.content)
+        self.assertIn(b"Buyer Login", pub.content)
+        self.assertIn(b"Admin Login", pub.content)
+
+        # Farmer session auto-redirects from landing and all auth pages to Farmer Dashboard
+        f_data = self._register_otp_user(farmer_c, "farmer", "9876541111", "234567890123", "Session Farmer")
+        farmer_id = f_data["user"]["id"]
+        for url in ("/", "/login/farmer/", "/register/farmer/", "/login/buyer/", "/login/admin/"):
+            resp = farmer_c.get(url)
+            self.assertEqual(resp.status_code, 302, f"Expected redirect for farmer on {url}")
+            self.assertEqual(resp["Location"], "/farmer/dashboard/")
+
+        # Farmer dashboard shows authenticated nav + Logout and no login buttons
+        dash = farmer_c.get("/farmer/dashboard/")
+        self.assertEqual(dash.status_code, 200)
+        self.assertIn(b"Session Farmer", dash.content)
+        self.assertIn(b"Logout", dash.content)
+
+        # Buyer session auto-redirects to Buyer Dashboard
+        self._register_otp_user(buyer_c, "buyer", "9845111111", "345678901234", "Session Buyer")
+        for url in ("/", "/login/buyer/", "/login/farmer/", "/login/admin/"):
+            resp = buyer_c.get(url)
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(resp["Location"], "/buyer/dashboard/")
+
+        # Admin session auto-redirects to Admin Dashboard
+        adm_resp = admin_c.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+        self.assertEqual(adm_resp.status_code, 200)
+        for url in ("/", "/login/admin/", "/login/farmer/", "/login/buyer/"):
+            resp = admin_c.get(url)
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(resp["Location"], "/admin/dashboard/")
+
+        # Admin overview returns full stats + activity feed
+        ov = admin_c.get("/api/admin/overview/")
+        self.assertEqual(ov.status_code, 200)
+        stats = ov.json()["stats"]
+        self.assertGreaterEqual(stats["total_farmers"], 1)
+        self.assertGreaterEqual(stats["total_buyers"], 1)
+        self.assertGreaterEqual(stats["active_users"], 2)
+        self.assertEqual(stats["suspended_users"], 0)
+        self.assertIn("recent_activities", ov.json())
+
+        # Admin suspends farmer -> Farmer page & API immediately blocked and session invalidated
+        tog = admin_c.post(f"/api/admin/users/{farmer_id}/toggle-status/")
+        self.assertEqual(tog.status_code, 200)
+        self.assertTrue(tog.json()["user"]["is_suspended"])
+
+        # Suspended farmer refreshing dashboard gets logged out & redirected cleanly to /?suspended=1
+        susp_page = farmer_c.get("/farmer/dashboard/")
+        self.assertEqual(susp_page.status_code, 302)
+        self.assertEqual(susp_page["Location"], "/?suspended=1")
+        # Subsequent landing load shows suspension banner without redirect loop
+        susp_landing = farmer_c.get("/?suspended=1")
+        self.assertEqual(susp_landing.status_code, 200)
+        self.assertIn(b"suspended by an administrator", susp_landing.content)
+        # Re-requesting OTP while suspended is rejected 403
+        susp_otp = farmer_c.post(
+            "/api/auth/request-otp/",
+            data={"role": "farmer", "mode": "login", "mobile": "9876541111", "aadhaar_number": "234567890123"},
+            content_type="application/json",
+        )
+        self.assertEqual(susp_otp.status_code, 403)
+
+        # Admin reactivates farmer
+        tog2 = admin_c.post(f"/api/admin/users/{farmer_id}/toggle-status/")
+        self.assertFalse(tog2.json()["user"]["is_suspended"])
+
+        # Logout invalidates buyer session completely
+        lo = buyer_c.post("/api/auth/logout/")
+        self.assertEqual(lo.status_code, 200)
+        self.assertEqual(buyer_c.get("/").status_code, 200)
+        dash_after_logout = buyer_c.get("/buyer/dashboard/")
+        self.assertEqual(dash_after_logout.status_code, 302)
+        self.assertEqual(dash_after_logout["Location"], "/login/buyer/?next=/buyer/dashboard/")
+
+    def test_security_csrf_media_sse_otp_ratelimit_and_rewards(self):
+        # 1. CSRF enforcement on session-authenticated browser endpoints
+        csrf_client = Client(enforce_csrf_checks=True)
+        landing = csrf_client.get("/")
+        self.assertEqual(landing.status_code, 200)
+        csrf_token = csrf_client.cookies["csrftoken"].value
+
+        # Missing CSRF header -> 403 Forbidden
+        no_csrf = csrf_client.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+        self.assertEqual(no_csrf.status_code, 403)
+
+        # With valid CSRF header -> 200 OK
+        with_csrf = csrf_client.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(with_csrf.status_code, 200)
+
+        # 2. SSE auth & role-scoped privacy
+        anon_sse = Client().get("/api/events/stream/")
+        self.assertEqual(anon_sse.status_code, 401)
+
+        sub_farmer1 = event_bus.subscribe(user_id=101, role="farmer")
+        sub_buyer_other = event_bus.subscribe(user_id=999, role="buyer")
+        try:
+            event_bus.publish(
+                "payment_proof_submitted",
+                {"transaction_id": 55, "utr_number": "SECRET_UTR"},
+                user_ids=[101, 202],
+                roles=[User.Role.ADMIN],
+            )
+            self.assertFalse(sub_farmer1.q.empty())
+            self.assertTrue(sub_buyer_other.q.empty())
+        finally:
+            event_bus.unsubscribe(sub_farmer1)
+            event_bus.unsubscribe(sub_buyer_other)
+
+        # 3. Protected payment proof media permissions
+        farmer_c = Client()
+        buyer_win_c = Client()
+        buyer_other_c = Client()
+        admin_c = Client()
+        self._register_otp_user(farmer_c, "farmer", "9876542222", "234567890123", "Media Farmer")
+        self._register_otp_user(buyer_win_c, "buyer", "9845222221", "345678901234", "Media Winner")
+        self._register_otp_user(buyer_other_c, "buyer", "9845222222", "456789012345", "Media Intruder")
+        admin_c.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+
+        l_resp = farmer_c.post(
+            "/api/listings/",
+            data={
+                "crop_name": "Onion",
+                "category": "Vegetables",
+                "quantity": "5",
+                "unit": "Quintal",
+                "quality_grade": "A",
+                "min_price": "8000",
+                "location": "Mysuru",
+            },
+        )
+        lid = l_resp.json()["listing"]["id"]
+        bid_id = buyer_win_c.post(f"/api/listings/{lid}/bid/", data={"amount": 9000}, content_type="application/json").json()["bid"]["id"]
+        tx_id = farmer_c.post(f"/api/bids/{bid_id}/accept/").json()["transaction"]["id"]
+        proof_resp = buyer_win_c.post(
+            f"/api/transactions/{tx_id}/submit-proof/",
+            data={"utr_number": "UTRPRIV998877", "payment_method": "upi", "payment_screenshot": _make_test_image("priv.png")},
+        )
+        self.assertEqual(proof_resp.status_code, 200)
+        proof_url = proof_resp.json()["transaction"]["payment_screenshot_url"]
+
+        self.assertEqual(Client().get(proof_url).status_code, 403)
+        self.assertEqual(buyer_other_c.get(proof_url).status_code, 403)
+        self.assertEqual(farmer_c.get(proof_url).status_code, 200)
+        self.assertEqual(buyer_win_c.get(proof_url).status_code, 200)
+        self.assertEqual(admin_c.get(proof_url).status_code, 200)
+
+        # 4. OTP request rate limiting (1 registration call + 4 login calls = 5 allowed; 6th returns 429)
+        rl_client = Client()
+        for i in range(4):
+            ok = rl_client.post(
+                "/api/auth/request-otp/",
+                data={"role": "farmer", "mode": "login", "mobile": "9876542222", "aadhaar_number": "234567890123"},
+                content_type="application/json",
+            )
+            self.assertEqual(ok.status_code, 200, f"Call {i+2} should succeed: {ok.content}")
+        blocked = rl_client.post(
+            "/api/auth/request-otp/",
+            data={"role": "farmer", "mode": "login", "mobile": "9876542222", "aadhaar_number": "234567890123"},
+            content_type="application/json",
+        )
+        self.assertEqual(blocked.status_code, 429)
+
+        # 5. Idempotent reward ledger credits
+        farmer_user = User.objects.get(mobile="9876542222", role=User.Role.FARMER)
+        before_pts = farmer_user.reward_points_balance
+        award_points(farmer_user, 75, "Idempotent bonus", "IDEM-KEY-1")
+        award_points(farmer_user, 75, "Idempotent bonus duplicate", "IDEM-KEY-1")
+        farmer_user.refresh_from_db()
+        self.assertEqual(farmer_user.reward_points_balance, before_pts + 75)
+
+    def test_kannada_voice_notifications_bid_fields_and_ml_honesty(self):
+        farmer_c = Client()
+        buyer_c = Client()
+        self._register_otp_user(farmer_c, "farmer", "9876543333", "234567890123", "Kannada Farmer")
+        self._register_otp_user(buyer_c, "buyer", "9845333333", "345678901234", "Kannada Buyer")
+
+        # 1. Kannada voice missing price -> must NOT invent a spoken price
+        v_resp = farmer_c.post(
+            "/api/ai/chat/",
+            data={"message": "ನನ್ನ ಬಳಿ 10 ಕ್ವಿಂಟಾಲ್ ಟೊಮೆಟೊ ಇದೆ, ಮಾರಾಟಕ್ಕೆ ಪಟ್ಟಿ ಮಾಡಿ.", "language": "kn"},
+            content_type="application/json",
+        )
+        self.assertEqual(v_resp.status_code, 200)
+        ui_act = v_resp.json()["ui_action"]
+        self.assertEqual(ui_act["type"], "fill_listing")
+        self.assertEqual(ui_act["fields"]["crop_name"], "Tomato")
+        self.assertEqual(ui_act["fields"]["quantity"], 10.0)
+        self.assertIsNone(ui_act["fields"]["min_price"])
+        self.assertIn("min_price", ui_act["fields"]["missing_fields"])
+        self.assertGreater(ui_act["fields"]["suggested_min_price"], 0)
+
+        # 2. Bidding supports quantity_requested and delivery_terms + creates Notifications
+        l_resp = farmer_c.post(
+            "/api/listings/",
+            data={
+                "crop_name": "Tomato",
+                "category": "Vegetables",
+                "quantity": "10",
+                "unit": "Quintal",
+                "quality_grade": "A",
+                "min_price": "22000",
+                "location": "Shivamogga",
+            },
+        )
+        lid = l_resp.json()["listing"]["id"]
+        bid_resp = buyer_c.post(
+            f"/api/listings/{lid}/bid/",
+            data={
+                "amount": 24000,
+                "quantity_requested": 10,
+                "delivery_terms": "Farm-gate pickup within 12 hours",
+                "note": "Immediate settlement",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(bid_resp.status_code, 201, bid_resp.content)
+        bid_data = bid_resp.json()["bid"]
+        self.assertEqual(bid_data["quantity_requested"], 10.0)
+        self.assertEqual(bid_data["delivery_terms"], "Farm-gate pickup within 12 hours")
+
+        # Farmer notification center received bid notification and can mark read
+        notif_resp = farmer_c.get("/api/notifications/")
+        self.assertEqual(notif_resp.status_code, 200)
+        self.assertGreaterEqual(notif_resp.json()["unread_count"], 1)
+        read_resp = farmer_c.post("/api/notifications/read/", data={}, content_type="application/json")
+        self.assertEqual(read_resp.status_code, 200)
+        self.assertEqual(read_resp.json()["unread_count"], 0)
+
+        # 3. ML metadata honesty when only 1 observation exists in DB
+        intel = farmer_c.get("/api/market/intelligence/?crop=Tomato&grade=A")
+        self.assertEqual(intel.status_code, 200)
+        intel_json = intel.json()
+        self.assertIsNone(intel_json["confidence_pct"])
+        self.assertIn("Sample", intel_json["data_source_type"])
+        self.assertIn("disclaimer", intel_json)

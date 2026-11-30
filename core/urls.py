@@ -59,4 +59,7 @@ urlpatterns = [
     path("api/admin/users/<int:user_id>/toggle-status/", views_api.api_admin_toggle_user, name="api_admin_toggle_user"),
     # Automated Transaction Reports API (CSV & JSON)
     path("api/reports/transactions/", views_api.api_transaction_reports, name="api_transaction_reports"),
+    # Role-Scoped Notification Center APIs
+    path("api/notifications/", views_api.api_notifications, name="api_notifications"),
+    path("api/notifications/read/", views_api.api_notifications_read, name="api_notifications_read"),
 ]

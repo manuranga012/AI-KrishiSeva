@@ -188,7 +188,10 @@ document.getElementById("verifyOtpBtn").addEventListener("click", async () => {
   try {
     const res = await apiFetch("/api/auth/verify-otp/", { method: "POST", body: payload });
     showToast("Authenticated! Redirecting...", "success");
-    window.location.href = res.redirect_url;
+    const nextUrl = "{{ next_url|escapejs }}";
+    const safePrefixes = role === "farmer" ? ["/farmer/", "/invoices/", "/api/docs/"] : ["/buyer/", "/invoices/", "/api/docs/"];
+    const useNext = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") && safePrefixes.some((p) => nextUrl.startsWith(p));
+    window.location.href = useNext ? nextUrl : res.redirect_url;
   } catch (err) {
     showToast(err.message, "error");
   }

@@ -55,7 +55,9 @@ document.getElementById("adminLoginForm").addEventListener("submit", async (e) =
         password: document.getElementById("adminPassword").value,
       },
     });
-    window.location.href = res.redirect_url;
+    const nextUrl = "{{ next_url|escapejs }}";
+    const useNext = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") && (nextUrl.startsWith("/admin/") || nextUrl.startsWith("/invoices/") || nextUrl.startsWith("/api/docs/"));
+    window.location.href = useNext ? nextUrl : res.redirect_url;
   } catch (err) {
     showToast(err.message, "error");
   }
