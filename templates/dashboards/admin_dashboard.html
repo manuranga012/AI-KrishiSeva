@@ -415,7 +415,7 @@ function renderAdminListingsTable() {
     return true;
   });
   document.getElementById("adminListingsBody").innerHTML = rows.length
-    ? rows.map((l) => `<tr><td>${escapeHtml(l.crop_name)} ${l.is_demo ? '<span class="pill pill-indigo" style="font-size:0.68rem;">DEMO</span>' : ''}</td><td>${escapeHtml(l.farmer_name)}</td><td>${formatINR(l.min_price)}</td><td>${formatINR(l.current_highest_bid)}</td><td><span class="pill pill-gray">${escapeHtml(l.status)}</span></td></tr>`).join("")
+    ? rows.map((l) => `<tr><td><div style="display:flex;align-items:center;gap:10px;">${renderCropImageTag(l, "admin-crop-thumb")}<div><div><strong>${escapeHtml(l.crop_name)}</strong> ${l.is_demo ? '<span class="pill pill-indigo" style="font-size:0.68rem;">DEMO</span>' : ''}</div><small style="color:var(--muted);">Grade ${escapeHtml(l.quality_grade || "A")}</small></div></div></td><td>${escapeHtml(l.farmer_name)}</td><td>${formatINR(l.min_price)}</td><td>${formatINR(l.current_highest_bid)}</td><td><span class="pill pill-gray">${escapeHtml(l.status)}</span></td></tr>`).join("")
     : "<tr><td colspan='5' style='color:var(--muted);'>No matching listings.</td></tr>";
 }
 

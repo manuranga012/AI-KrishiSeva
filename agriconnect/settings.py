@@ -72,6 +72,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "core.context_processors.site_footer_context",
             ],
         },
     },
@@ -176,4 +177,14 @@ LOGGING = {
         "handlers": ["console"],
         "level": "INFO" if not DEBUG else "WARNING",
     },
+}
+
+# Footer contact info & configurable social links (unconfigured links remain hidden)
+FOOTER_CONTACT_EMAIL = os.environ.get("FOOTER_CONTACT_EMAIL", "krishiseva012@gmail.com")
+FOOTER_CONTACT_PHONE = os.environ.get("FOOTER_CONTACT_PHONE", "1800123465")
+SOCIAL_LINKS = {
+    "facebook": os.environ.get("SOCIAL_FACEBOOK_URL", "").strip(),
+    "instagram": os.environ.get("SOCIAL_INSTAGRAM_URL", "").strip(),
+    "youtube": os.environ.get("SOCIAL_YOUTUBE_URL", "").strip(),
+    "linkedin": os.environ.get("SOCIAL_LINKEDIN_URL", "").strip(),
 }

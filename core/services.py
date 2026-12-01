@@ -10,10 +10,13 @@ Core transactional business logic for AgriConnect AI:
 import re
 import uuid
 from decimal import Decimal
+from pathlib import Path
 from typing import Optional
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Sum
+from django.templatetags.static import static
 from django.utils import timezone
 from PIL import Image
 
@@ -111,6 +114,41 @@ def get_or_create_wallet(buyer: User) -> Wallet:
 
 
 MAX_BID_AMOUNT = Decimal("999999999.99")
+DEFAULT_CROP_PLACEHOLDER_STATIC = "img/krishiseva_logo.jpg"
+CROP_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def resolve_crop_grade_image(crop_name: str, quality_grade: str) -> tuple[str, bool]:
+    """Resolve static image URL for `CropName_Grade_<A|B|C>.jpg` in `static/images/crops/`."""
+    raw_crop = (crop_name or "").strip() or "Crop"
+    raw_grade = re.sub(r"[^A-Za-z0-9]+", "", (quality_grade or "A").strip()).upper() or "A"
+
+    underscored = re.sub(r"\s+", "_", raw_crop)
+    cleaned_under = re.sub(r"[^A-Za-z0-9]+", "_", raw_crop).strip("_")
+    compact = re.sub(r"[^A-Za-z0-9]+", "", raw_crop)
+    canonical_crop = re.sub(r"\s+", "_", raw_crop.title() if (raw_crop.islower() or raw_crop.isupper()) else raw_crop)
+    canonical_filename = f"{canonical_crop}_Grade_{raw_grade}.jpg"
+
+    stems = []
+    for candidate in (underscored, canonical_crop, raw_crop, cleaned_under, compact):
+        if candidate and candidate not in stems:
+            stems.append(candidate)
+
+    crops_dir = Path(settings.BASE_DIR) / "static" / "images" / "crops"
+    if crops_dir.is_dir():
+        disk_index = {
+            (p.stem.lower(), p.suffix.lower()): p.name
+            for p in crops_dir.iterdir()
+            if p.is_file()
+        }
+        for stem in stems:
+            target_stem = f"{stem}_Grade_{raw_grade}".lower()
+            for ext in CROP_IMAGE_EXTENSIONS:
+                actual_name = disk_index.get((target_stem, ext))
+                if actual_name:
+                    return static(f"images/crops/{actual_name}"), True
+
+    return static(f"images/crops/{canonical_filename}"), False
 
 
 def serialize_listing(listing: CropListing, current_user: Optional[User] = None) -> dict:
@@ -132,6 +170,19 @@ def serialize_listing(listing: CropListing, current_user: Optional[User] = None)
         if buyer_live:
             my_bid = max(buyer_live, key=lambda x: (x.amount, x.id))
 
+    photo_url = ""
+    if listing.photo and listing.photo.name:
+        try:
+            if listing.photo.storage.exists(listing.photo.name):
+                photo_url = listing.photo.url
+        except Exception:
+            photo_url = ""
+
+    grade_image_url, grade_image_exists = resolve_crop_grade_image(listing.crop_name, listing.quality_grade)
+    default_image_url = static(DEFAULT_CROP_PLACEHOLDER_STATIC)
+    display_image_url = grade_image_url if grade_image_exists else (photo_url or default_image_url)
+    is_placeholder_image = not (grade_image_exists or bool(photo_url))
+
     tx = getattr(listing, "transaction", None)
     return {
         "id": listing.id,
@@ -150,7 +201,12 @@ def serialize_listing(listing: CropListing, current_user: Optional[User] = None)
         "location": listing.location,
         "harvest_date": listing.harvest_date.isoformat() if listing.harvest_date else None,
         "description": listing.description,
-        "photo_url": listing.photo.url if listing.photo else "",
+        "photo_url": photo_url,
+        "grade_image_url": grade_image_url,
+        "grade_image_exists": grade_image_exists,
+        "default_image_url": default_image_url,
+        "display_image_url": display_image_url,
+        "is_placeholder_image": is_placeholder_image,
         "status": listing.status,
         "is_demo": listing.is_demo,
         "is_demo_farmer": getattr(listing.farmer, "is_demo", False),

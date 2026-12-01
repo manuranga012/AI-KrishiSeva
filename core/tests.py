@@ -6,13 +6,15 @@ equipment discounts, ML forecasting, and multilingual AI.
 """
 
 from io import BytesIO
+from pathlib import Path
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from PIL import Image
 
 from core.models import AdminAuditLog, Bid, CropCategory, CropListing, CropSubcategory, EquipmentItem, MarketPriceRecord, Notification, Transaction, User
 from core.realtime import event_bus
-from core.services import award_points
+from core.services import award_points, serialize_listing
 
 
 def _make_test_image(name="proof.png") -> SimpleUploadedFile:
@@ -1152,3 +1154,178 @@ class AgriConnectEndToEndTests(TestCase):
         self.assertGreaterEqual(demand_res["selected_crop"]["search_interest_hits"], 1)
         self.assertGreaterEqual(len(demand_res["crop_wise_demand"]), 1)
         self.assertIn("methodology_note", demand_res["selected_crop"])
+
+    def test_responsive_footer_links_contact_and_role_visibility(self):
+        gov_urls = (
+            b"https://dmi.gov.in/",
+            b"https://agriwelfare.gov.in/",
+            b"https://agmarknet.gov.in/",
+            b"https://enam.gov.in/",
+            b"https://data.gov.in/",
+            b"https://raitamitra.karnataka.gov.in/",
+        )
+        # 1. Public pages show footer without role dashboard links
+        anon_c = Client()
+        for url in ("/", "/login/farmer/", "/api/docs/"):
+            resp = anon_c.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b'id="site-footer"', resp.content)
+            self.assertIn(b"Empowering Farmers, Connecting Markets, Growing Together.", resp.content)
+            self.assertIn(b"mailto:krishiseva012@gmail.com", resp.content)
+            self.assertIn(b"tel:1800123465", resp.content)
+            self.assertIn(b"All Rights Reserved", resp.content)
+            self.assertIn(b'rel="noopener noreferrer"', resp.content)
+            for g in gov_urls:
+                self.assertIn(g, resp.content)
+            self.assertNotIn(b"facebook.com", resp.content)  # Unconfigured social links stay hidden
+            self.assertNotIn(b"/farmer/dashboard/", resp.content)
+            self.assertNotIn(b"/buyer/dashboard/", resp.content)
+
+        # 2. Farmer role sees Farmer quick links only
+        farmer_c = Client()
+        self._register_otp_user(farmer_c, "farmer", "9876590001", "234567890123", "Footer Farmer")
+        f_dash = farmer_c.get("/farmer/dashboard/")
+        self.assertEqual(f_dash.status_code, 200)
+        self.assertIn(b'id="site-footer"', f_dash.content)
+        self.assertIn(b"/farmer/dashboard/#tabIntel", f_dash.content)
+        self.assertNotIn(b"/buyer/dashboard/", f_dash.content)
+        self.assertNotIn(b"/admin/dashboard/", f_dash.content)
+
+        # 3. Buyer role sees Buyer quick links only
+        buyer_c = Client()
+        self._register_otp_user(buyer_c, "buyer", "9845900001", "345678901234", "Footer Buyer")
+        b_dash = buyer_c.get("/buyer/dashboard/")
+        self.assertEqual(b_dash.status_code, 200)
+        self.assertIn(b'id="site-footer"', b_dash.content)
+        self.assertIn(b"/buyer/dashboard/#tabMarket", b_dash.content)
+        self.assertNotIn(b"/farmer/dashboard/", b_dash.content)
+
+        # 4. Admin role sees Admin quick links & social icons render when configured
+        admin_c = Client()
+        admin_c.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+        with override_settings(SOCIAL_LINKS={"facebook": "https://facebook.com/aikrishiseva", "youtube": "", "instagram": "", "linkedin": ""}):
+            a_dash = admin_c.get("/admin/dashboard/")
+            self.assertEqual(a_dash.status_code, 200)
+            self.assertIn(b"/admin/dashboard/#tabTaxonomy", a_dash.content)
+            self.assertIn(b"https://facebook.com/aikrishiseva", a_dash.content)
+
+    def test_crop_grade_static_image_mapping_and_fallback(self):
+        farmer_c = Client()
+        self._register_otp_user(farmer_c, "farmer", "9845900111", "456789012345", "Image Farmer")
+        farmer = User.objects.filter(role=User.Role.FARMER).order_by("-id").first()
+        ragi_a = CropListing.objects.create(
+            farmer=farmer,
+            crop_name="Ragi",
+            category="Cereals & Millets",
+            quantity=10,
+            unit="Quintal",
+            quality_grade="A",
+            min_price=3200,
+            location="Mandya",
+        )
+        copra_a = CropListing.objects.create(
+            farmer=farmer,
+            crop_name="Copra",
+            category="Plantation Crops",
+            quantity=5,
+            unit="Quintal",
+            quality_grade="A",
+            min_price=11000,
+            location="Tiptur",
+        )
+        tomato_c = CropListing.objects.create(
+            farmer=farmer,
+            crop_name="Tomato",
+            category="Vegetables",
+            quantity=8,
+            unit="Quintal",
+            quality_grade="C",
+            min_price=1200,
+            location="Kolar",
+        )
+
+        # Canonical CropName_Grade_<A|B|C>.jpg URL mapping + real/missing image resolution
+        s_ragi = serialize_listing(ragi_a)
+        s_copra = serialize_listing(copra_a)
+        s_tomato = serialize_listing(tomato_c)
+        self.assertEqual(s_ragi["grade_image_url"], "/static/images/crops/Ragi_Grade_A.jpg")
+        self.assertEqual(s_copra["grade_image_url"], "/static/images/crops/Copra_Grade_A.jpg")
+        self.assertEqual(s_tomato["grade_image_url"], "/static/images/crops/Tomato_Grade_C.jpg")
+
+        missing_crop = CropListing.objects.create(
+            farmer=farmer,
+            crop_name="MissingCropSample",
+            category="Vegetables",
+            quantity=4,
+            unit="Quintal",
+            quality_grade="C",
+            min_price=1500,
+            location="Kolar",
+        )
+        s_missing = serialize_listing(missing_crop)
+        self.assertFalse(s_missing["grade_image_exists"])
+        self.assertEqual(s_missing["grade_image_url"], "/static/images/crops/MissingCropSample_Grade_C.jpg")
+        self.assertEqual(s_missing["display_image_url"], "/static/img/krishiseva_logo.jpg")
+        self.assertTrue(s_missing["is_placeholder_image"])
+
+        # User-supplied manual crop images resolve directly to static/images/crops/
+        self.assertTrue(s_ragi["grade_image_exists"])
+        self.assertEqual(s_ragi["display_image_url"], "/static/images/crops/Ragi_Grade_A.jpg")
+        self.assertFalse(s_ragi["is_placeholder_image"])
+
+        # Temporarily simulate a user-added crop image in static/images/crops/ and verify live resolution & cleanup
+        crops_dir = Path(settings.BASE_DIR) / "static" / "images" / "crops"
+        crops_dir.mkdir(parents=True, exist_ok=True)
+        temp_crop = CropListing.objects.create(
+            farmer=farmer,
+            crop_name="TestRagiSample",
+            category="Cereals & Millets",
+            quantity=3,
+            unit="Quintal",
+            quality_grade="B",
+            min_price=2900,
+            location="Hassan",
+        )
+        temp_file = crops_dir / "TestRagiSample_Grade_B.jpg"
+        try:
+            temp_file.write_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF")
+            serialized_present = serialize_listing(temp_crop)
+            self.assertTrue(serialized_present["grade_image_exists"])
+            self.assertEqual(serialized_present["grade_image_url"], "/static/images/crops/TestRagiSample_Grade_B.jpg")
+            self.assertEqual(serialized_present["display_image_url"], "/static/images/crops/TestRagiSample_Grade_B.jpg")
+            self.assertFalse(serialized_present["is_placeholder_image"])
+
+            # Verify /api/listings/ serves display_image_url and all 3 dashboards expose static base + renderCropImageTag
+            api_res = farmer_c.get("/api/listings/?status=open")
+            self.assertEqual(api_res.status_code, 200)
+            listings_payload = api_res.json().get("listings", [])
+            matched = next((x for x in listings_payload if x["id"] == temp_crop.id), None)
+            self.assertIsNotNone(matched)
+            self.assertEqual(matched["display_image_url"], "/static/images/crops/TestRagiSample_Grade_B.jpg")
+
+            f_html = farmer_c.get("/farmer/dashboard/").content
+            self.assertIn(b'data-crops-static-url="/static/images/crops/"', f_html)
+            self.assertIn(b'data-default-crop-img="/static/img/krishiseva_logo.jpg"', f_html)
+            self.assertIn(b"renderCropImageTag", f_html)
+
+            buyer_c = Client()
+            self._register_otp_user(buyer_c, "buyer", "9845900333", "567890123456", "Img Test Buyer")
+            b_html = buyer_c.get("/buyer/dashboard/").content
+            self.assertIn(b'data-crops-static-url="/static/images/crops/"', b_html)
+            self.assertIn(b"renderCropImageTag", b_html)
+
+            admin_c = Client()
+            admin_c.post(
+                "/api/auth/admin-login/",
+                data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+                content_type="application/json",
+            )
+            a_html = admin_c.get("/admin/dashboard/").content
+            self.assertIn(b'data-crops-static-url="/static/images/crops/"', a_html)
+            self.assertIn(b"renderCropImageTag", a_html)
+        finally:
+            temp_file.unlink(missing_ok=True)

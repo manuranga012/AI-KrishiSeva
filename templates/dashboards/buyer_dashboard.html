@@ -410,7 +410,7 @@ async function loadMarketplace(page = currentMarketPage) {
 
       return `
       <div class="card">
-        ${l.photo_url ? `<img src="${l.photo_url}" class="crop-thumb" alt="${escapeHtml(l.crop_name)}">` : `<div class="crop-thumb" style="display:grid;place-items:center;font-weight:700;color:var(--emerald-dark);">${escapeHtml(l.crop_name)} • Grade ${l.quality_grade}</div>`}
+        ${renderCropImageTag(l, "crop-thumb")}
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; gap:6px; flex-wrap:wrap;">
           <strong style="font-size:1.05rem;">${escapeHtml(l.crop_name)} ${l.is_demo ? '<span class="pill pill-indigo" style="font-size:0.7rem;">DEMO</span>' : ''}</strong>
           <span class="pill pill-green" title="Self-declared platform tier (not official AGMARK certification)">${escapeHtml(l.category)} • Grade ${l.quality_grade}</span>
@@ -510,7 +510,7 @@ async function inspectLot(listingId) {
         }).join("")
       : "<p style='color:var(--muted)'>No bids placed on this lot yet. Be the first bidder!</p>";
     document.getElementById("inspectLotBody").innerHTML = `
-      ${l.photo_url ? `<img src="${l.photo_url}" style="width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin-bottom:10px;" alt="${escapeHtml(l.crop_name)}">` : ""}
+      ${renderCropImageTag(l, "crop-thumb crop-thumb-modal")}
       <div style="font-size:0.9rem; margin-bottom:10px;">
         <strong>Farmer:</strong> ${escapeHtml(l.farmer_name)} (${escapeHtml(l.location)})<br>
         <strong>Min Reserve:</strong> ${formatINR(l.min_price)} | <strong>Highest Bid:</strong> ${formatINR(l.current_highest_bid)} | <strong>Active Bidders:</strong> ${l.bid_count}

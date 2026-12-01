@@ -650,3 +650,90 @@ function generateDemoReceiptPngFile(utrText, amountText) {
     }, "image/png");
   });
 }
+
+function scrollPageToTop() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function openFooterPolicyModal(kind) {
+  const modal = document.getElementById("footerPolicyModal");
+  const titleEl = document.getElementById("footerPolicyTitle");
+  const bodyEl = document.getElementById("footerPolicyBody");
+  if (!modal || !titleEl || !bodyEl) return;
+
+  const contentMap = {
+    privacy: {
+      title: "Privacy Policy — AI-KrishiSeva",
+      html:
+        "<p><strong>Aadhaar KYC Privacy:</strong> 12-digit Aadhaar inputs are keyed-SHA256 hashed on the server and never stored or displayed in plaintext (only masked format <code>XXXX-XXXX-1234</code> is shown).</p>" +
+        "<p><strong>Payment Proofs &amp; Authorization:</strong> Buyer payment screenshots and UTR references are accessible strictly to Platform Administrators and the deal's buyer and farmer. Buyer search trend logging is stored purely as aggregated keyword counters without user identifiers.</p>",
+    },
+    terms: {
+      title: "Terms &amp; Conditions — AI-KrishiSeva",
+      html:
+        "<p><strong>Role-Separated Trading:</strong> Farmers may list crops with zero listing fee, review competing buyer bids, and accept offers. Buyers submit authentic UTR numbers and payment screenshots subject to Admin verification.</p>" +
+        "<p><strong>Quality Grades &amp; Rewards:</strong> Listed Grade A/B/C tiers are seller-declared platform classifications (not official AGMARK certification). Loyalty points are non-cash rewards redeemable solely for Equipment Marketplace discounts.</p>",
+    },
+    disclaimer: {
+      title: "Platform &amp; Data Disclaimer",
+      html:
+        "<p><strong>Market Data &amp; ML Forecasts:</strong> Historical prices combine official AGMARKNET / data.gov.in / e-NAM references (when configured) and clearly marked demonstration sample series. Price and demand forecasts are analytical estimates and do not guarantee future mandi rates.</p>" +
+        "<p><strong>Payments &amp; Support Contact:</strong> Wallet top-ups marked Sandbox operate strictly in demonstration mode. Support details (<code>krishiseva012@gmail.com</code>, <code>1800123465</code>) are project-supplied contact channels and not an external government helpline.</p>",
+    },
+  };
+
+  const entry = contentMap[kind] || contentMap.disclaimer;
+  titleEl.innerHTML = entry.title;
+  bodyEl.innerHTML = entry.html;
+  modal.classList.add("open");
+}
+
+function activateDashboardTabFromHash() {
+  const hash = (window.location.hash || "").slice(1);
+  if (!hash) return;
+  const tabBtn = document.querySelector(`.tab-btn[data-tab="${hash}"]`);
+  if (tabBtn) {
+    tabBtn.click();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
+window.addEventListener("DOMContentLoaded", activateDashboardTabFromHash);
+window.addEventListener("hashchange", activateDashboardTabFromHash);
+
+function getDefaultCropImageUrl() {
+  return document.body?.dataset?.defaultCropImg || "/static/img/krishiseva_logo.jpg";
+}
+
+function getCropGradeFallbackUrl(cropName, qualityGrade) {
+  const base = document.body?.dataset?.cropsStaticUrl || "/static/images/crops/";
+  const cleanName = String(cropName || "Crop").trim().replace(/\s+/g, "_");
+  const cleanGrade = String(qualityGrade || "A").trim().replace(/[^A-Za-z0-9]+/g, "").toUpperCase() || "A";
+  return `${base}${encodeURIComponent(cleanName)}_Grade_${encodeURIComponent(cleanGrade)}.jpg`;
+}
+
+function handleCropImgError(imgEl) {
+  if (!imgEl) return;
+  const fallback = imgEl.dataset.fallbackSrc || getDefaultCropImageUrl();
+  if (imgEl.dataset.fallbackApplied === "1") {
+    imgEl.onerror = null;
+    return;
+  }
+  imgEl.dataset.fallbackApplied = "1";
+  imgEl.onerror = null;
+  imgEl.classList.add("crop-thumb-placeholder");
+  imgEl.src = fallback;
+}
+
+function renderCropImageTag(listing, className = "crop-thumb") {
+  const defaultImg = listing?.default_image_url || getDefaultCropImageUrl();
+  const primaryImg =
+    listing?.display_image_url ||
+    (listing?.grade_image_exists ? listing.grade_image_url : "") ||
+    listing?.photo_url ||
+    defaultImg;
+  const isPlaceholder = Boolean(listing?.is_placeholder_image) || primaryImg === defaultImg;
+  const classes = `${className}${isPlaceholder ? " crop-thumb-placeholder" : ""}`.trim();
+  const alt = `${listing?.crop_name || "Crop"} Grade ${listing?.quality_grade || "A"}`;
+  return `<img src="${escapeHtml(primaryImg)}" data-fallback-src="${escapeHtml(defaultImg)}" onerror="handleCropImgError(this)" class="${escapeHtml(classes)}" alt="${escapeHtml(alt)}" loading="lazy">`;
+}

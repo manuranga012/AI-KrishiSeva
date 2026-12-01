@@ -634,7 +634,7 @@ function renderFarmerListingsGrid() {
       const badgeClass = l.status === "open" ? "pill-green" : l.status === "accepted" ? "pill-amber" : "pill-indigo";
       return `
       <div class="card" id="listingCard-${l.id}" style="box-shadow:none; ${selectedListingId === l.id ? 'border-color:var(--emerald); border-width:2px;' : ''}">
-        ${l.photo_url ? `<img src="${l.photo_url}" class="crop-thumb" alt="${escapeHtml(l.crop_name)}">` : `<div class="crop-thumb" style="display:grid;place-items:center;font-weight:700;color:var(--emerald-dark);">${escapeHtml(l.crop_name)} (Grade ${l.quality_grade})</div>`}
+        ${renderCropImageTag(l, "crop-thumb")}
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
           <strong>${escapeHtml(l.crop_name)}</strong>
           <span class="pill ${badgeClass}">${escapeHtml(l.status.toUpperCase())}</span>
