@@ -34,6 +34,7 @@
     <button class="tab-btn" data-tab="tabListings">Listings, Bids &amp; Activity</button>
     <button class="tab-btn" data-tab="tabWallets">Wallets, Refunds &amp; Payouts</button>
     <button class="tab-btn" data-tab="tabEquip">Equipment &amp; Discounts</button>
+    <button class="tab-btn" data-tab="tabTaxonomy">Categories &amp; Demo Data</button>
     <button class="tab-btn" data-tab="tabReports">Transaction Reports</button>
   </div>
 
@@ -97,7 +98,19 @@
     </div>
     <div class="grid grid-2" style="align-items:start;">
       <div class="card">
-        <h2 style="margin-top:0;">Crop Listings</h2>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <h2 style="margin:0;">Crop Listings</h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <input id="adminListSearch" class="form-control" style="width:150px; padding:5px 9px;" placeholder="Crop / farmer..." oninput="renderAdminListingsTable()">
+            <select id="adminListStatus" class="form-control" style="width:auto; padding:5px 9px;" onchange="renderAdminListingsTable()">
+              <option value="">All Statuses</option>
+              <option value="open">Open</option>
+              <option value="accepted">Accepted</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+        </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Crop</th><th>Farmer</th><th>Min</th><th>Top Bid</th><th>Status</th></tr></thead>
@@ -113,6 +126,15 @@
             <tbody id="adminBidsBody"></tbody>
           </table>
         </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:18px;">
+      <h2 style="margin-top:0;">Admin Action Audit Log</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Summary</th></tr></thead>
+          <tbody id="adminAuditLogBody"></tbody>
+        </table>
       </div>
     </div>
   </div>
@@ -208,7 +230,34 @@
     </div>
   </div>
 
-  <!-- TAB 6: Automated Transaction Reports -->
+  <!-- TAB 6: Categories, Demo Dataset & Live Market Sync -->
+  <div id="tabTaxonomy" class="tab-panel">
+    <div class="grid grid-2" style="align-items:start; margin-bottom:18px;">
+      <div class="card">
+        <h2 style="margin-top:0;">Manage Crop Categories &amp; Subcategories</h2>
+        <form id="addCategoryForm" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+          <input id="newCategoryName" class="form-control" style="flex:1; min-width:180px;" placeholder="New Category Name (e.g., FLOWERS)" required>
+          <button type="submit" class="btn btn-primary btn-sm">Add Category</button>
+        </form>
+        <div id="adminCategoriesList">Loading crop categories...</div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top:0;">Demo Data &amp; AGMARKNET Market Sync</h2>
+        <p style="color:var(--muted); font-size:0.88rem;">
+          Demo farmers and demo listings are strictly flagged <code>DEMO</code> and never alter real financial transactions or UTR ledgers.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="runAdminDemoAction('load')">Load 16 Demo Farmers &amp; Crops</button>
+          <button type="button" class="btn btn-amber btn-sm" onclick="runAdminDemoAction('reset')">Reset Demo Dataset</button>
+          <button type="button" class="btn btn-indigo btn-sm" onclick="runAdminMarketSync()">Sync Market Prices</button>
+        </div>
+        <div id="adminDemoStatusBanner" class="alert-banner alert-info" style="display:none; margin-bottom:0;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 7: Automated Transaction Reports -->
   <div id="tabReports" class="tab-panel">
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
@@ -354,6 +403,22 @@ function renderTransactionsTable() {
     .join("");
 }
 
+function renderAdminListingsTable() {
+  const q = (document.getElementById("adminListSearch")?.value || "").trim().toLowerCase();
+  const st = document.getElementById("adminListStatus")?.value || "";
+  const rows = (overviewCache.listings || []).filter((l) => {
+    if (st && l.status !== st) return false;
+    if (q) {
+      const hay = `${l.crop_name} ${l.farmer_name} ${l.location}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  document.getElementById("adminListingsBody").innerHTML = rows.length
+    ? rows.map((l) => `<tr><td>${escapeHtml(l.crop_name)} ${l.is_demo ? '<span class="pill pill-indigo" style="font-size:0.68rem;">DEMO</span>' : ''}</td><td>${escapeHtml(l.farmer_name)}</td><td>${formatINR(l.min_price)}</td><td>${formatINR(l.current_highest_bid)}</td><td><span class="pill pill-gray">${escapeHtml(l.status)}</span></td></tr>`).join("")
+    : "<tr><td colspan='5' style='color:var(--muted);'>No matching listings.</td></tr>";
+}
+
 function renderUsersTable() {
   const q = (document.getElementById("userSearchInput")?.value || "").trim().toLowerCase();
   const roleF = document.getElementById("userRoleFilter")?.value || "";
@@ -373,10 +438,10 @@ function renderUsersTable() {
   tbody.innerHTML = rows.length
     ? rows.map((u) => `
       <tr>
-        <td><strong>${escapeHtml(u.full_name)}</strong></td>
+        <td><strong>${escapeHtml(u.full_name)}</strong> ${u.is_demo ? '<span class="pill pill-indigo" style="font-size:0.68rem;">DEMO</span>' : ''}</td>
         <td><span class="pill ${u.role === 'farmer' ? 'pill-green' : 'pill-amber'}">${escapeHtml(u.role.toUpperCase())}</span></td>
         <td>${escapeHtml(u.mobile)}</td>
-        <td><code>${escapeHtml(u.masked_aadhaar)}</code></td>
+        <td><code>${escapeHtml(u.masked_aadhaar)}</code> ${u.aadhaar_verified ? '<span class="pill pill-green" style="font-size:0.7rem;">KYC OK</span>' : '<span class="pill pill-amber" style="font-size:0.7rem;">Pending</span>'}</td>
         <td>${escapeHtml(u.location)}</td>
         <td>${u.reward_points}</td>
         <td><span class="pill ${u.is_suspended ? 'pill-red' : 'pill-green'}">${u.is_suspended ? 'Suspended' : 'Active'}</span></td>
@@ -411,13 +476,15 @@ async function loadOverviewSection() {
       ? act.map((a) => `<div style="border-bottom:1px solid var(--border); padding:6px 0;"><strong>${escapeHtml(a.type.toUpperCase())}:</strong> ${escapeHtml(a.label)} <small style="color:var(--muted);">(${new Date(a.at).toLocaleString()})</small></div>`).join("")
       : "No recent activities.";
 
-    document.getElementById("adminListingsBody").innerHTML = (ov.listings || []).length
-      ? ov.listings.map((l) => `<tr><td>${escapeHtml(l.crop_name)}</td><td>${escapeHtml(l.farmer_name)}</td><td>${formatINR(l.min_price)}</td><td>${formatINR(l.current_highest_bid)}</td><td><span class="pill pill-gray">${escapeHtml(l.status)}</span></td></tr>`).join("")
-      : "<tr><td colspan='5' style='color:var(--muted);'>No listings yet.</td></tr>";
+    renderAdminListingsTable();
 
     document.getElementById("adminBidsBody").innerHTML = (ov.bids || []).length
       ? ov.bids.map((b) => `<tr><td>${escapeHtml(b.crop_name)}</td><td>${escapeHtml(b.buyer_name)}</td><td>${formatINR(b.amount)}</td><td><span class="pill pill-gray">${escapeHtml(b.status)}</span></td></tr>`).join("")
       : "<tr><td colspan='4' style='color:var(--muted);'>No bids yet.</td></tr>";
+
+    document.getElementById("adminAuditLogBody").innerHTML = (ov.audit_logs || []).length
+      ? ov.audit_logs.map((l) => `<tr><td><small>${new Date(l.created_at).toLocaleString()}</small></td><td>${escapeHtml(l.admin_name)}</td><td><code>${escapeHtml(l.action)}</code></td><td>${escapeHtml(l.summary)}</td></tr>`).join("")
+      : "<tr><td colspan='4' style='color:var(--muted);'>No admin actions recorded yet.</td></tr>";
 
     document.getElementById("adminWalletBody").innerHTML = (ov.wallet_transactions || []).length
       ? ov.wallet_transactions.map((w) => `<tr><td>${escapeHtml(w.buyer_name)}</td><td>${escapeHtml(w.tx_type.toUpperCase())}</td><td>${formatINR(w.amount)}</td><td><code>${escapeHtml(w.reference_code)}</code></td></tr>`).join("")
@@ -618,9 +685,137 @@ connectLiveStream({
   notification: () => notifCenter.refresh(),
 });
 
+async function loadAdminCategories() {
+  try {
+    const res = await apiFetch("/api/categories/");
+    const cats = res.categories || [];
+    const el = document.getElementById("adminCategoriesList");
+    if (!cats.length) {
+      el.innerHTML = "<p style='color:var(--muted);'>No categories configured.</p>";
+      return;
+    }
+    el.innerHTML = cats.map((c) => `
+      <div style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong>${escapeHtml(c.name)} (${(c.subcategories || []).length} crops)</strong>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="renameCategoryPrompt(${c.id}, '${escapeHtml(c.name).replace(/'/g, "\\'")}')">Edit</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteCategoryAdmin(${c.id})">Delete</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin:8px 0;">
+          ${(c.subcategories || []).map((s) => `
+            <span class="pill pill-green" style="display:inline-flex; align-items:center; gap:5px;">
+              ${escapeHtml(s.name)}${s.kannada_name ? ` (${escapeHtml(s.kannada_name)})` : ""}
+              <button type="button" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:800;padding:0;" title="Remove crop" onclick="deleteSubcategoryAdmin(${s.id})">&times;</button>
+            </span>`).join("")}
+        </div>
+        <form onsubmit="addSubcategoryAdmin(event, ${c.id})" style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+          <input name="crop_name" class="form-control" style="flex:1 1 130px; padding:4px 8px;" placeholder="Add crop name..." required>
+          <input name="kannada_name" class="form-control" style="flex:1 1 120px; padding:4px 8px;" placeholder="Kannada name (opt)">
+          <button type="submit" class="btn btn-outline btn-sm">+ Add Crop</button>
+        </form>
+      </div>`).join("");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+document.getElementById("addCategoryForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = document.getElementById("newCategoryName").value.trim();
+  if (!name) return;
+  try {
+    await apiFetch("/api/categories/", { method: "POST", body: { name } });
+    document.getElementById("newCategoryName").value = "";
+    showToast(`Added category ${name}!`, "success");
+    await Promise.all([loadAdminCategories(), loadOverviewSection()]);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+async function renameCategoryPrompt(catId, currentName) {
+  const updated = window.prompt("Rename crop category:", currentName);
+  if (!updated || updated.trim() === currentName) return;
+  try {
+    await apiFetch(`/api/categories/${catId}/`, { method: "PATCH", body: { name: updated.trim() } });
+    showToast("Category updated!", "success");
+    await Promise.all([loadAdminCategories(), loadOverviewSection()]);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function deleteCategoryAdmin(catId) {
+  if (!window.confirm("Delete this category and its subcategories?")) return;
+  try {
+    await apiFetch(`/api/categories/${catId}/`, { method: "DELETE" });
+    showToast("Category deleted.", "info");
+    await Promise.all([loadAdminCategories(), loadOverviewSection()]);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function addSubcategoryAdmin(e, catId) {
+  e.preventDefault();
+  const name = e.target.crop_name.value.trim();
+  const kannada_name = e.target.kannada_name.value.trim();
+  try {
+    await apiFetch(`/api/categories/${catId}/subcategories/`, { method: "POST", body: { name, kannada_name } });
+    showToast(`Added crop ${name}!`, "success");
+    await loadAdminCategories();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function deleteSubcategoryAdmin(subId) {
+  try {
+    await apiFetch(`/api/subcategories/${subId}/`, { method: "DELETE" });
+    showToast("Crop removed from category.", "info");
+    await loadAdminCategories();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function runAdminDemoAction(action) {
+  const banner = document.getElementById("adminDemoStatusBanner");
+  banner.style.display = "block";
+  banner.textContent = action === "reset" ? "Resetting demo dataset..." : "Loading demo dataset...";
+  try {
+    const res = await apiFetch("/api/admin/demo-data/", { method: "POST", body: { action } });
+    const s = res.summary || {};
+    banner.textContent = `Demo ${action} complete: ${s.demo_farmers_total} demo farmers, ${s.demo_listings_total} demo listings across 8 categories (real transactions untouched).`;
+    showToast("Demo dataset updated!", "success");
+    await Promise.all([loadOverviewSection(), loadAdminCategories()]);
+  } catch (err) {
+    banner.textContent = err.message;
+    showToast(err.message, "error");
+  }
+}
+
+async function runAdminMarketSync() {
+  const banner = document.getElementById("adminDemoStatusBanner");
+  banner.style.display = "block";
+  banner.textContent = "Synchronizing AGMARKNET / data.gov.in market records...";
+  try {
+    const res = await apiFetch("/api/market/sync/", { method: "POST", body: { state: "Karnataka", include_demo_refresh: true } });
+    banner.textContent = `${res.live_message} Total stored records: ${res.total_records} (${res.live_records_count} live, ${res.demo_records_count} demo sample).`;
+    showToast("Market price sync finished.", "success");
+    await loadOverviewSection();
+  } catch (err) {
+    banner.textContent = err.message;
+    showToast(err.message, "error");
+  }
+}
+
 // Load sections independently so one section error never breaks the whole dashboard
 loadOverviewSection();
 loadEquipmentSection();
 loadAdminReport();
+loadAdminCategories();
 </script>
 {% endblock %}

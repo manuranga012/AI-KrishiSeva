@@ -18,6 +18,7 @@ from django.utils import timezone
 from PIL import Image
 
 from .models import (
+    AdminAuditLog,
     Bid,
     CropListing,
     EquipmentItem,
@@ -32,6 +33,22 @@ from .models import (
 )
 from .realtime import event_bus
 from .security import validate_utr_number
+
+
+def log_admin_action(
+    admin_user: Optional[User],
+    action: str,
+    target_type: str,
+    target_id: Optional[int],
+    summary: str,
+) -> AdminAuditLog:
+    return AdminAuditLog.objects.create(
+        admin_user=admin_user,
+        action=action[:48],
+        target_type=target_type[:40],
+        target_id=target_id,
+        summary=summary[:255],
+    )
 
 
 def create_notification(
@@ -93,8 +110,28 @@ def get_or_create_wallet(buyer: User) -> Wallet:
     return wallet
 
 
-def serialize_listing(listing: CropListing) -> dict:
-    highest = listing.bids.filter(status__in=[Bid.Status.ACTIVE, Bid.Status.ACCEPTED]).order_by("-amount").first()
+MAX_BID_AMOUNT = Decimal("999999999.99")
+
+
+def serialize_listing(listing: CropListing, current_user: Optional[User] = None) -> dict:
+    all_bids = list(listing.bids.select_related("buyer").all())
+    live_statuses = (Bid.Status.ACTIVE, Bid.Status.OUTBID)
+    if listing.status == CropListing.Status.OPEN:
+        bid_count = len({b.buyer_id for b in all_bids if b.status in live_statuses})
+    else:
+        bid_count = len({b.buyer_id for b in all_bids if b.status != Bid.Status.REJECTED})
+
+    highest = max(
+        (b for b in all_bids if b.status in (Bid.Status.ACTIVE, Bid.Status.ACCEPTED)),
+        key=lambda x: x.amount,
+        default=None,
+    )
+    my_bid = None
+    if current_user and current_user.is_authenticated and current_user.role == User.Role.BUYER:
+        buyer_live = [b for b in all_bids if b.buyer_id == current_user.id and b.status in live_statuses]
+        if buyer_live:
+            my_bid = max(buyer_live, key=lambda x: (x.amount, x.id))
+
     tx = getattr(listing, "transaction", None)
     return {
         "id": listing.id,
@@ -103,9 +140,11 @@ def serialize_listing(listing: CropListing) -> dict:
         "farmer_location": listing.farmer.location,
         "crop_name": listing.crop_name,
         "category": listing.category,
+        "subcategory_id": listing.subcategory_id,
         "quantity": float(listing.quantity),
         "unit": listing.unit,
         "quality_grade": listing.quality_grade,
+        "quality_grade_label": listing.get_quality_grade_display(),
         "min_price": float(listing.min_price),
         "current_highest_bid": float(listing.current_highest_bid),
         "location": listing.location,
@@ -113,8 +152,17 @@ def serialize_listing(listing: CropListing) -> dict:
         "description": listing.description,
         "photo_url": listing.photo.url if listing.photo else "",
         "status": listing.status,
-        "bid_count": listing.bids.count(),
+        "is_demo": listing.is_demo,
+        "is_demo_farmer": getattr(listing.farmer, "is_demo", False),
+        "bid_count": bid_count,
         "highest_bidder_name": (highest.buyer.business_name or highest.buyer.full_name) if highest else None,
+        "has_active_bid": bool(my_bid),
+        "my_bid_id": my_bid.id if my_bid else None,
+        "my_bid_amount": float(my_bid.amount) if my_bid else None,
+        "my_bid_status": my_bid.status if my_bid else None,
+        "my_bid_quantity_requested": float(my_bid.quantity_requested or listing.quantity) if my_bid else None,
+        "my_bid_delivery_terms": my_bid.delivery_terms if my_bid else "",
+        "my_bid_note": my_bid.note if my_bid else "",
         "transaction_id": tx.id if tx else None,
         "created_at": listing.created_at.isoformat(),
     }
@@ -134,6 +182,7 @@ def serialize_bid(bid: Bid) -> dict:
         "status": bid.status,
         "note": bid.note,
         "created_at": bid.created_at.isoformat(),
+        "updated_at": bid.updated_at.isoformat() if bid.updated_at else bid.created_at.isoformat(),
     }
 
 
@@ -179,8 +228,21 @@ def place_live_bid(
     listing = CropListing.objects.select_for_update().get(id=listing_id)
     if listing.status != CropListing.Status.OPEN:
         raise ValueError("Bidding is closed for this crop listing.")
-    if amount <= Decimal("0") or amount < listing.min_price:
+    if listing.farmer_id == buyer.id:
+        raise ValueError("You cannot place a bid on your own crop listing.")
+    if amount <= Decimal("0") or amount > MAX_BID_AMOUNT:
+        raise ValueError(f"Bid amount must be between INR {listing.min_price} and INR {MAX_BID_AMOUNT:,.2f}.")
+    if amount < listing.min_price:
         raise ValueError(f"Bid must be at least the minimum reserve price of INR {listing.min_price}.")
+
+    existing_bid = (
+        listing.bids.select_for_update()
+        .filter(buyer=buyer, status__in=[Bid.Status.ACTIVE, Bid.Status.OUTBID])
+        .order_by("-amount", "-id")
+        .first()
+    )
+    if existing_bid and amount <= existing_bid.amount:
+        raise ValueError(f"Your raised bid must be higher than your previous bid of INR {existing_bid.amount}.")
     if amount <= listing.current_highest_bid:
         raise ValueError(f"Bid must exceed the current highest bid of INR {listing.current_highest_bid}.")
 
@@ -188,7 +250,7 @@ def place_live_bid(
     if qty_req <= Decimal("0") or qty_req > listing.quantity:
         raise ValueError(f"Bid quantity must be between 0.1 and {listing.quantity} {listing.unit}.")
 
-    # Capture previous highest active buyers before marking outbid
+    # Capture previous active buyers (other than this buyer) before marking outbid
     outbid_buyers = list(
         User.objects.filter(
             id__in=listing.bids.filter(status=Bid.Status.ACTIVE)
@@ -196,17 +258,35 @@ def place_live_bid(
             .values_list("buyer_id", flat=True)
         )
     )
-    listing.bids.filter(status=Bid.Status.ACTIVE).update(status=Bid.Status.OUTBID)
+    listing.bids.filter(status=Bid.Status.ACTIVE).exclude(buyer=buyer).update(status=Bid.Status.OUTBID)
 
-    bid = Bid.objects.create(
-        listing=listing,
-        buyer=buyer,
-        amount=amount,
-        quantity_requested=qty_req,
-        delivery_terms=(delivery_terms or "")[:160],
-        status=Bid.Status.ACTIVE,
-        note=note[:200],
-    )
+    clean_terms = (delivery_terms or "").strip()[:160]
+    clean_note = (note or "").strip()[:200]
+    if existing_bid:
+        existing_bid.amount = amount
+        existing_bid.quantity_requested = qty_req
+        existing_bid.delivery_terms = clean_terms
+        existing_bid.note = clean_note
+        existing_bid.status = Bid.Status.ACTIVE
+        existing_bid.updated_at = timezone.now()
+        existing_bid.save(
+            update_fields=["amount", "quantity_requested", "delivery_terms", "note", "status", "updated_at"]
+        )
+        bid = existing_bid
+        is_raise = True
+    else:
+        bid = Bid.objects.create(
+            listing=listing,
+            buyer=buyer,
+            amount=amount,
+            quantity_requested=qty_req,
+            delivery_terms=clean_terms,
+            status=Bid.Status.ACTIVE,
+            note=clean_note,
+        )
+        is_raise = False
+
+    bid._was_updated = is_raise
     listing.current_highest_bid = amount
     listing.save(update_fields=["current_highest_bid", "updated_at"])
 
@@ -214,8 +294,8 @@ def place_live_bid(
     buyer_label = buyer.business_name or buyer.full_name or buyer.username
     create_notification(
         listing.farmer,
-        f"New Bid on {listing.crop_name}",
-        f"{buyer_label} bid INR {amount} for {qty_req} {listing.unit}.",
+        f"{'Bid Raised' if is_raise else 'New Bid'} on {listing.crop_name}",
+        f"{buyer_label} {'raised their bid to' if is_raise else 'bid'} INR {amount} for {qty_req} {listing.unit}.",
         category=Notification.Category.BID,
         link_tab="tabListings",
     )
@@ -228,11 +308,15 @@ def place_live_bid(
             link_tab="tabMarket",
         )
 
+    bid_count = listing.bids.filter(status__in=[Bid.Status.ACTIVE, Bid.Status.OUTBID]).values("buyer_id").distinct().count()
+
     # Sanitized public market event (no PII, phone, Aadhaar, UTR, or screenshots)
     payload = {
         "listing_id": listing.id,
         "crop_name": listing.crop_name,
         "current_highest_bid": float(amount),
+        "bid_count": bid_count,
+        "updated": is_raise,
         "bid": serialize_bid(bid),
     }
     event_bus.publish("bid_placed", payload, public=True)
@@ -326,6 +410,14 @@ def reject_bid(bid_id: int, farmer: User) -> Bid:
     bid.status = Bid.Status.REJECTED
     bid.save(update_fields=["status"])
 
+    create_notification(
+        bid.buyer,
+        f"Bid Declined: {listing.crop_name}",
+        f"Farmer declined your offer of INR {bid.amount} on {listing.crop_name}.",
+        category=Notification.Category.BID,
+        link_tab="tabMarket",
+    )
+
     next_highest = (
         listing.bids.filter(status__in=[Bid.Status.ACTIVE, Bid.Status.OUTBID])
         .order_by("-amount")
@@ -359,10 +451,12 @@ def _validate_image_file(uploaded_file) -> None:
     try:
         uploaded_file.seek(0)
         img = Image.open(uploaded_file)
+        if (img.format or "").upper() not in ("PNG", "JPEG", "JPG", "WEBP", "GIF"):
+            raise ValueError("Unsupported image format.")
         img.verify()
         uploaded_file.seek(0)
     except Exception as exc:
-        raise ValueError("Uploaded file must be a valid PNG, JPG, or WEBP image.") from exc
+        raise ValueError("Uploaded file must be a valid PNG, JPG, WEBP, or GIF image.") from exc
 
 
 @transaction.atomic
@@ -378,6 +472,8 @@ def submit_payment_proof(
         raise PermissionError("You can only submit payment proof for your own won bids.")
     if tx.verification_status == Transaction.VerificationStatus.VERIFIED:
         raise ValueError("This transaction has already been verified.")
+    if tx.verification_status == Transaction.VerificationStatus.PROOF_SUBMITTED:
+        raise ValueError("Payment proof is already submitted and pending Admin audit.")
 
     ok, cleaned_utr, err = validate_utr_number(utr_number)
     if not ok:
@@ -463,11 +559,19 @@ def admin_verify_payment_proof(
         tx.verification_status = Transaction.VerificationStatus.VERIFIED
         tx.verified_by = admin_user
         tx.verified_at = timezone.now()
-        tx.admin_notes = notes or "UTR and payment screenshot verified by Admin."
+        tx.admin_notes = notes or "Approved: UTR reference and payment screenshot verified by Admin."
         tx.save()
 
         tx.listing.status = CropListing.Status.COMPLETED
         tx.listing.save(update_fields=["status", "updated_at"])
+
+        log_admin_action(
+            admin_user,
+            "verify_payment",
+            "Transaction",
+            tx.id,
+            f"Verified {tx.receipt_number} (UTR: {tx.utr_number}, INR {tx.amount})",
+        )
 
         award_points(
             tx.farmer,
@@ -520,8 +624,15 @@ def admin_verify_payment_proof(
 
         tx.verification_status = Transaction.VerificationStatus.REJECTED
         tx.verified_by = admin_user
-        tx.admin_notes = notes or "UTR / screenshot could not be matched. Please re-upload clear proof."
+        tx.admin_notes = notes or "Rejected: UTR / payment screenshot could not be matched. Please re-upload clear proof."
         tx.save()
+        log_admin_action(
+            admin_user,
+            "reject_payment",
+            "Transaction",
+            tx.id,
+            f"Rejected proof for {tx.receipt_number} (UTR: {tx.utr_number or 'N/A'}): {tx.admin_notes[:120]}",
+        )
         create_notification(
             tx.buyer,
             f"Payment Proof Rejected ({tx.receipt_number})",
@@ -569,7 +680,12 @@ def wallet_topup(buyer: User, amount: Decimal, gateway_ref: Optional[str] = None
 
 
 @transaction.atomic
-def wallet_refund(buyer: User, amount: Decimal, reason: str = "Refund processed") -> WalletTransaction:
+def wallet_refund(
+    buyer: User,
+    amount: Decimal,
+    reason: str = "Refund processed",
+    admin_user: Optional[User] = None,
+) -> WalletTransaction:
     if amount <= Decimal("0"):
         raise ValueError("Refund amount must be positive.")
     wallet = Wallet.objects.select_for_update().get_or_create(buyer=buyer)[0]
@@ -583,6 +699,14 @@ def wallet_refund(buyer: User, amount: Decimal, reason: str = "Refund processed"
         description=reason[:250],
         status="completed",
     )
+    if admin_user:
+        log_admin_action(
+            admin_user,
+            "wallet_refund",
+            "User",
+            buyer.id,
+            f"Credited INR {amount} refund ({entry.reference_code}) to {buyer.full_name or buyer.username}",
+        )
     create_notification(
         buyer,
         "Wallet Refund Credited",

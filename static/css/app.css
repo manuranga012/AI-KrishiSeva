@@ -543,3 +543,46 @@ th {
   border: 1px solid rgba(74, 222, 128, 0.45);
   color: #dcfce7;
 }
+
+.alert-error {
+  background: rgba(127, 29, 29, 0.55);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  color: #fee2e2;
+}
+
+/* Responsive polish across tablet & mobile viewports */
+@media (max-width: 768px) {
+  .topbar-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .tab-bar {
+    gap: 6px;
+  }
+  .tab-btn {
+    padding: 8px 11px;
+    font-size: 0.84rem;
+  }
+  .card {
+    padding: 15px;
+  }
+  .modal-box {
+    padding: 16px;
+    max-width: 96vw;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpi-value {
+    font-size: 1.3rem;
+  }
+  .toast-container {
+    right: 10px;
+    left: 10px;
+    bottom: 10px;
+  }
+  .toast {
+    max-width: 100%;
+  }
+}

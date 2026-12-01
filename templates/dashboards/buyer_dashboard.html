@@ -43,34 +43,44 @@
   <div id="tabMarket" class="tab-panel active">
     <div class="card" style="margin-bottom:16px;">
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
-        <div style="flex:1; min-width:180px;">
-          <label class="form-label">Search Crop / Location</label>
-          <input id="filterQ" class="form-control" placeholder="Tomato, Onion, Shivamogga...">
+        <div style="flex:1 1 220px; min-width:180px;">
+          <label class="form-label" for="filterQ">Search Crop / Location</label>
+          <input id="filterQ" type="search" class="form-control" placeholder="Tomato, Onion, Shivamogga...">
         </div>
-        <div>
-          <label class="form-label">Category</label>
+        <div style="flex:0 1 180px; min-width:140px;">
+          <label class="form-label" for="filterCat">Category</label>
           <select id="filterCat" class="form-control">
             <option value="">All Categories</option>
-            <option value="Vegetables">Vegetables</option>
-            <option value="Grains">Grains</option>
-            <option value="Spices">Spices</option>
-            <option value="Oilseeds">Oilseeds</option>
           </select>
         </div>
-        <div>
-          <label class="form-label">Quality Grade</label>
+        <div style="flex:0 1 175px; min-width:130px;">
+          <label class="form-label" for="filterGrade">Quality Grade</label>
           <select id="filterGrade" class="form-control">
             <option value="">All Grades</option>
-            <option value="A">Grade A</option>
-            <option value="B">Grade B</option>
-            <option value="C">Grade C</option>
+            <option value="A">Grade A – Premium</option>
+            <option value="B">Grade B – Standard</option>
+            <option value="C">Grade C – Economy</option>
           </select>
         </div>
-        <button class="btn btn-amber" onclick="loadMarketplace()">Filter</button>
+        <div style="flex:0 1 165px; min-width:130px;">
+          <label class="form-label" for="filterSort">Sort By</label>
+          <select id="filterSort" class="form-control">
+            <option value="newest">Newest First</option>
+            <option value="highest_bid">Highest Bid</option>
+            <option value="lowest_price">Lowest Price</option>
+            <option value="crop_name">Crop Name (A-Z)</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="filterSubmitBtn" type="button" class="btn btn-amber" onclick="loadMarketplace(1)">Filter</button>
+          <button id="clearFiltersBtn" type="button" class="btn btn-outline" onclick="resetMarketplaceFilters()">Clear</button>
+        </div>
       </div>
+      <div id="marketFilterStatus" style="margin-top:10px; font-size:0.86rem; color:var(--muted);">Loading open crop listings...</div>
     </div>
 
     <div id="marketplaceGrid" class="grid grid-3"></div>
+    <div id="marketPagination" style="display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap; margin-top:18px;"></div>
   </div>
 
   <!-- TAB 2: Won Bids & Mandatory Payment Proof (Screenshot + UTR) -->
@@ -144,20 +154,29 @@
         <div class="card" style="box-shadow:none;"><div id="bIntelMandis"></div></div>
       </div>
       <div id="bIntelRecommendations"></div>
+      <div id="buyerDemandDashboard"></div>
     </div>
   </div>
 
   <!-- TAB 5: AI Assistant -->
   <div id="tabBuyerAI" class="tab-panel">
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h2 style="margin:0;">AI-KrishiSeva Market Advisor</h2>
-        <select id="buyerAiLang" class="form-control" style="width:auto;">
-          {% for lang in languages %}
-            <option value="{{ lang.code }}">{{ lang.name }} ({{ lang.native }})</option>
-          {% endfor %}
-        </select>
-        <label style="font-size:0.85rem;"><input type="checkbox" id="buyerAiSpeakToggle"> Voice Reply</label>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 style="margin:0;">AI-KrishiSeva Market Advisor (Kannada &amp; English)</h2>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <select id="buyerAiLang" class="form-control" style="width:auto;">
+            {% for lang in languages %}
+              <option value="{{ lang.code }}">{{ lang.name }} ({{ lang.native }})</option>
+            {% endfor %}
+          </select>
+          <label style="font-size:0.85rem;"><input type="checkbox" id="buyerAiSpeakToggle"> Voice Reply</label>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <button type="button" class="btn btn-outline btn-sm" data-ai-prompt-buyerAi="ಅರಸೀಕೆರೆ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿ ಬೆಲೆ ಎಷ್ಟು?">ಅರಸೀಕೆರೆ ಕೊಬ್ಬರಿ ಬೆಲೆ?</button>
+        <button type="button" class="btn btn-outline btn-sm" data-ai-prompt-buyerAi="Which market offers the highest copra price?">Highest Copra Market?</button>
+        <button type="button" class="btn btn-outline btn-sm" data-ai-prompt-buyerAi="Compare copra prices in Arsikere and Tiptur.">Compare Arsikere &amp; Tiptur</button>
+        <button type="button" class="btn btn-outline btn-sm" data-ai-prompt-buyerAi="What is the expected Ragi price next week?">Expected Ragi Price</button>
       </div>
       <div id="buyerAiChatLog" class="chat-log"></div>
       <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
@@ -173,31 +192,32 @@
 <!-- Live Bid Modal -->
 <div id="bidModal" class="modal-backdrop">
   <div class="modal-box">
-    <h2 style="margin-top:0;">Place Live Bid</h2>
-    <p id="bidModalSummary" style="color:var(--muted);"></p>
+    <h2 id="bidModalTitle" style="margin-top:0;">Place Live Bid</h2>
+    <p id="bidModalSummary" style="color:var(--muted); margin-bottom:10px;"></p>
+    <div id="bidValidationError" class="alert-banner alert-error" style="display:none; margin-bottom:10px;"></div>
     <form id="placeBidForm">
       <input type="hidden" id="bidListingId">
       <div class="form-group">
-        <label class="form-label">Your Bid Amount (₹) *</label>
-        <input id="bidAmountInput" type="number" step="1" class="form-control" required>
+        <label class="form-label" for="bidAmountInput">Your Bid Amount (₹) *</label>
+        <input id="bidAmountInput" type="number" step="1" max="999999999" class="form-control" required>
       </div>
       <div class="grid grid-2">
         <div class="form-group">
-          <label class="form-label">Requested Quantity</label>
+          <label class="form-label" for="bidQtyInput">Requested Quantity</label>
           <input id="bidQtyInput" type="number" step="0.1" min="0.1" class="form-control" placeholder="e.g., 10">
         </div>
         <div class="form-group">
-          <label class="form-label">Delivery / Pickup Terms</label>
+          <label class="form-label" for="bidDeliveryInput">Delivery / Pickup Terms</label>
           <input id="bidDeliveryInput" type="text" class="form-control" placeholder="Farm-gate pickup within 24 hrs">
         </div>
       </div>
       <div class="form-group">
-        <label class="form-label">Optional Note to Farmer</label>
+        <label class="form-label" for="bidNoteInput">Optional Note to Farmer</label>
         <input id="bidNoteInput" type="text" class="form-control" placeholder="Pickup within 24 hours, immediate UPI/NEFT">
       </div>
       <div style="display:flex; gap:10px; justify-content:end;">
         <button type="button" class="btn btn-outline" onclick="closeModal('bidModal')">Cancel</button>
-        <button type="submit" class="btn btn-amber">Submit Live Bid</button>
+        <button id="bidSubmitBtn" type="submit" class="btn btn-amber">Submit Live Bid</button>
       </div>
     </form>
   </div>
@@ -261,12 +281,30 @@
     <div id="notifList" style="max-height:420px; overflow:auto;">Loading alerts...</div>
   </div>
 </div>
+
+<!-- Compare Quality Grades Modal -->
+<div id="compareGradesModal" class="modal-backdrop" onclick="this.classList.remove('open')">
+  <div class="modal-box" style="max-width:640px;" onclick="event.stopPropagation()">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+      <h2 id="compareGradesTitle" style="margin:0;">Grade Comparison</h2>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('compareGradesModal')">Close</button>
+    </div>
+    <div id="compareGradesBody">Loading grade comparison...</div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 {{ languages|json_script:"buyerLanguagesData" }}
 <script>
 const LANGUAGES = JSON.parse(document.getElementById("buyerLanguagesData").textContent);
+
+const currentBuyerUserId = {{ user.id|default:"null" }};
+const marketplaceCache = new Map();
+let activeInspectLotId = null;
+let marketLoadSeq = 0;
+let searchDebounceTimer = null;
+let isSubmittingBid = false;
 
 function switchBuyerTab(tabId) {
   document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
@@ -279,43 +317,121 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 
 function closeModal(id) {
   document.getElementById(id).classList.remove("open");
+  if (id === "inspectLotModal") activeInspectLotId = null;
 }
 
-async function loadMarketplace() {
-  const q = encodeURIComponent(document.getElementById("filterQ").value.trim());
-  const cat = encodeURIComponent(document.getElementById("filterCat").value);
-  const grade = encodeURIComponent(document.getElementById("filterGrade").value);
-  const data = await apiFetch(`/api/listings/?status=open&q=${q}&category=${cat}&grade=${grade}`);
-  const items = data.listings || [];
-  document.getElementById("kpiOpenLots").textContent = items.length;
+let currentMarketPage = 1;
 
+function resetMarketplaceFilters() {
+  document.getElementById("filterQ").value = "";
+  document.getElementById("filterCat").value = "";
+  document.getElementById("filterGrade").value = "";
+  document.getElementById("filterSort").value = "newest";
+  loadMarketplace(1);
+}
+
+async function loadMarketplace(page = currentMarketPage) {
+  currentMarketPage = Math.max(1, Number(page || 1));
+  const seq = ++marketLoadSeq;
+  const rawQ = document.getElementById("filterQ").value.trim();
+  const rawCat = document.getElementById("filterCat").value;
+  const rawGrade = document.getElementById("filterGrade").value;
+  const rawSort = document.getElementById("filterSort").value || "newest";
+  const q = encodeURIComponent(rawQ);
+  const cat = encodeURIComponent(rawCat);
+  const grade = encodeURIComponent(rawGrade);
+  const sort = encodeURIComponent(rawSort);
+  const statusEl = document.getElementById("marketFilterStatus");
   const grid = document.getElementById("marketplaceGrid");
-  if (!items.length) {
-    grid.innerHTML = "<p style='color:var(--muted)'>No matching open crop auctions right now.</p>";
+  const pagEl = document.getElementById("marketPagination");
+
+  if (statusEl) statusEl.textContent = "Searching open crop listings...";
+
+  let data;
+  try {
+    data = await apiFetch(`/api/listings/?status=open&q=${q}&category=${cat}&grade=${grade}&sort=${sort}&page=${currentMarketPage}&page_size=12`);
+  } catch (err) {
+    if (seq !== marketLoadSeq) return;
+    if (statusEl) statusEl.textContent = `Search failed: ${err.message}`;
+    grid.innerHTML = `<div class="alert-banner alert-error" style="grid-column:1 / -1;">${escapeHtml(err.message)}</div>`;
+    if (pagEl) pagEl.innerHTML = "";
     return;
   }
+  if (seq !== marketLoadSeq) return;
+
+  const items = data.listings || [];
+  const pag = data.pagination || { page: 1, total: items.length, total_pages: 1, has_prev: false, has_next: false };
+  currentMarketPage = pag.page;
+  marketplaceCache.clear();
+  items.forEach((l) => marketplaceCache.set(l.id, l));
+  document.getElementById("kpiOpenLots").textContent = pag.total;
+
+  const hasFilters = Boolean(rawQ || rawCat || rawGrade || rawSort !== "newest");
+  if (statusEl) {
+    statusEl.textContent = hasFilters
+      ? `Showing ${items.length} of ${pag.total} matching open listing(s)${rawQ ? ` for "${rawQ}"` : ""}.`
+      : `Showing ${items.length} of ${pag.total} open crop auction(s).`;
+  }
+
+  if (pagEl) {
+    pagEl.innerHTML = pag.total_pages > 1
+      ? `
+        <button type="button" class="btn btn-outline btn-sm" ${!pag.has_prev ? "disabled" : ""} onclick="loadMarketplace(${pag.page - 1})">Previous</button>
+        <span style="font-size:0.88rem; color:var(--muted);">Page <strong>${pag.page}</strong> of <strong>${pag.total_pages}</strong></span>
+        <button type="button" class="btn btn-outline btn-sm" ${!pag.has_next ? "disabled" : ""} onclick="loadMarketplace(${pag.page + 1})">Next</button>
+      `
+      : "";
+  }
+
+  if (!items.length) {
+    grid.innerHTML = `
+      <div class="card" style="grid-column:1 / -1; text-align:center;">
+        <p style="color:var(--muted); margin:0 0 12px;">No matching open crop auctions found${hasFilters ? " for your current filters" : " right now"}.</p>
+        ${hasFilters ? `<button type="button" class="btn btn-outline btn-sm" onclick="resetMarketplaceFilters()">Reset Filters</button>` : ""}
+      </div>`;
+    return;
+  }
+
   grid.innerHTML = items
     .map((l) => {
-      const nextSuggest = Math.max(l.min_price, l.current_highest_bid) + 500;
+      const hasBid = Boolean(l.has_active_bid);
+      const nextSuggest = l.current_highest_bid > 0
+        ? Math.max(l.min_price, l.current_highest_bid) + 500
+        : l.min_price;
+      const myBidBadge = hasBid
+        ? `<div class="alert-banner ${l.my_bid_status === "active" ? "alert-success" : "alert-warn"}" style="padding:7px 10px; margin:8px 0; font-size:0.84rem;">
+             Your Bid: <strong>${formatINR(l.my_bid_amount)}</strong>
+             (${l.my_bid_status === "active" ? "Leading" : "Outbid — Raise Bid"})
+           </div>`
+        : "";
+      const locInfo = l.farmer_location && l.farmer_location.toLowerCase() !== l.location.toLowerCase()
+        ? `${escapeHtml(l.location)} (${escapeHtml(l.farmer_location)})`
+        : escapeHtml(l.location);
+
       return `
       <div class="card">
         ${l.photo_url ? `<img src="${l.photo_url}" class="crop-thumb" alt="${escapeHtml(l.crop_name)}">` : `<div class="crop-thumb" style="display:grid;place-items:center;font-weight:700;color:var(--emerald-dark);">${escapeHtml(l.crop_name)} • Grade ${l.quality_grade}</div>`}
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
-          <strong style="font-size:1.05rem;">${escapeHtml(l.crop_name)}</strong>
-          <span class="pill pill-green">Grade ${l.quality_grade}</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; gap:6px; flex-wrap:wrap;">
+          <strong style="font-size:1.05rem;">${escapeHtml(l.crop_name)} ${l.is_demo ? '<span class="pill pill-indigo" style="font-size:0.7rem;">DEMO</span>' : ''}</strong>
+          <span class="pill pill-green" title="Self-declared platform tier (not official AGMARK certification)">${escapeHtml(l.category)} • Grade ${l.quality_grade}</span>
         </div>
         <div style="font-size:0.86rem; color:var(--muted); margin:6px 0;">
-          Farmer: ${escapeHtml(l.farmer_name)} • ${escapeHtml(l.location)}<br>
-          Quantity: <strong>${l.quantity} ${escapeHtml(l.unit)}</strong>
+          Farmer: ${escapeHtml(l.farmer_name)} • ${locInfo}<br>
+          Quantity: <strong>${l.quantity} ${escapeHtml(l.unit)}</strong> • ${escapeHtml(l.quality_grade_label || `Grade ${l.quality_grade}`)}
         </div>
-        <div style="display:flex; justify-content:space-between; margin:10px 0;">
+        <div style="display:flex; justify-content:space-between; margin:10px 0 4px;">
           <span>Min: <strong>${formatINR(l.min_price)}</strong></span>
           <span>Top Bid: <strong style="color:var(--emerald);">${formatINR(l.current_highest_bid)}</strong></span>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-outline" style="flex:1;" onclick='inspectLot(${l.id})'>View Lot &amp; Bids (${l.bid_count})</button>
-          <button type="button" class="btn btn-amber" style="flex:1;" onclick='openBidModal(${l.id}, "${escapeHtml(l.crop_name)}", ${l.min_price}, ${l.current_highest_bid}, ${nextSuggest}, ${l.quantity})'>
-            Place / Raise Bid
+        <div style="font-size:0.8rem; color:var(--muted); margin-bottom:8px;">
+          Suggested next bid: <strong>${formatINR(nextSuggest)}</strong> • Active bidders: <strong>${l.bid_count}</strong>
+        </div>
+        ${myBidBadge}
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+          <button type="button" class="btn btn-outline btn-sm" style="flex:1 1 110px;" onclick="inspectLot(${l.id})">View Bids (${l.bid_count})</button>
+          <button type="button" class="btn btn-outline btn-sm" style="flex:0 1 auto;" onclick="compareCropGrades('${escapeHtml(l.crop_name).replace(/'/g, "\\'")}')">Compare Grades</button>
+          <button type="button" class="btn ${hasBid ? "btn-primary" : "btn-amber"} btn-sm" style="flex:1 1 110px;" onclick="openBidModal(${l.id})">
+            ${hasBid ? "Raise Bid" : "Place Bid"}
           </button>
         </div>
       </div>`;
@@ -323,45 +439,87 @@ async function loadMarketplace() {
     .join("");
 }
 
-function openBidModal(id, cropName, minP, highP, suggest, lotQty) {
-  document.getElementById("bidListingId").value = id;
-  document.getElementById("bidModalSummary").textContent =
-    `${cropName} — Minimum Reserve: ${formatINR(minP)} | Current Highest Bid: ${formatINR(highP)}`;
-  document.getElementById("bidAmountInput").value = suggest;
-  document.getElementById("bidQtyInput").value = lotQty || "";
-  document.getElementById("bidDeliveryInput").value = "Farm-gate pickup within 24 hours";
+function openBidModal(listingId) {
+  const l = marketplaceCache.get(Number(listingId));
+  if (!l) {
+    showToast("Listing details unavailable; refreshing marketplace.", "error");
+    loadMarketplace();
+    return;
+  }
+  const hasBid = Boolean(l.has_active_bid);
+  const minAllowed = l.current_highest_bid > 0 ? l.current_highest_bid + 1 : l.min_price;
+  const nextSuggest = l.current_highest_bid > 0
+    ? Math.max(l.min_price, l.current_highest_bid) + 500
+    : l.min_price;
+
+  document.getElementById("bidListingId").value = l.id;
+  document.getElementById("bidModalTitle").textContent = hasBid ? `Raise Bid — ${l.crop_name}` : `Place Live Bid — ${l.crop_name}`;
+  document.getElementById("bidModalSummary").innerHTML = hasBid
+    ? `${escapeHtml(l.crop_name)} — Your Current Bid: <strong>${formatINR(l.my_bid_amount)}</strong> | Highest Bid: <strong>${formatINR(l.current_highest_bid)}</strong> | Next Min: <strong>${formatINR(minAllowed)}</strong>`
+    : `${escapeHtml(l.crop_name)} — Min Reserve: <strong>${formatINR(l.min_price)}</strong> | Current Highest Bid: <strong>${formatINR(l.current_highest_bid)}</strong> | Suggested: <strong>${formatINR(nextSuggest)}</strong>`;
+
+  const errBox = document.getElementById("bidValidationError");
+  errBox.style.display = "none";
+  errBox.textContent = "";
+
+  const amtInput = document.getElementById("bidAmountInput");
+  amtInput.min = minAllowed;
+  amtInput.value = nextSuggest;
+  document.getElementById("bidQtyInput").value = l.my_bid_quantity_requested || l.quantity || "";
+  document.getElementById("bidQtyInput").max = l.quantity || "";
+  document.getElementById("bidDeliveryInput").value = l.my_bid_delivery_terms || "Farm-gate pickup within 24 hours";
+  document.getElementById("bidNoteInput").value = l.my_bid_note || "";
+
+  const submitBtn = document.getElementById("bidSubmitBtn");
+  submitBtn.textContent = hasBid ? "Submit Raised Bid" : "Submit Live Bid";
+  submitBtn.className = `btn ${hasBid ? "btn-primary" : "btn-amber"}`;
+  submitBtn.disabled = false;
+
   document.getElementById("bidModal").classList.add("open");
 }
 
 async function inspectLot(listingId) {
+  activeInspectLotId = Number(listingId);
   document.getElementById("inspectLotBody").innerHTML = "<p style='color:var(--muted)'>Loading lot details...</p>";
   document.getElementById("inspectLotModal").classList.add("open");
   try {
     const data = await apiFetch(`/api/listings/${listingId}/`);
     const l = data.listing;
+    marketplaceCache.set(l.id, l);
     const bids = data.bids || [];
+    const hasBid = Boolean(l.has_active_bid);
     document.getElementById("inspectLotTitle").textContent = `${l.crop_name} (Grade ${l.quality_grade}) — ${l.quantity} ${l.unit}`;
     const bidsHtml = bids.length
-      ? bids.map((b) => `
-          <div style="display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--border);">
+      ? bids.map((b) => {
+          const isMine = currentBuyerUserId !== null && b.buyer_id === currentBuyerUserId;
+          const timeStr = new Date(b.updated_at || b.created_at).toLocaleString();
+          return `
+          <div style="display:flex; justify-content:space-between; gap:10px; padding:8px 10px; margin-bottom:6px; border:1px solid ${isMine ? "var(--emerald)" : "var(--border)"}; border-radius:8px;">
             <div>
-              <strong>${escapeHtml(b.buyer_name)}</strong> (${escapeHtml(b.status.toUpperCase())})<br>
+              <strong>${escapeHtml(b.buyer_name)}</strong>
+              ${isMine ? '<span class="pill pill-green" style="margin-left:6px;">Your Bid</span>' : ""}
+              <span class="pill pill-gray" style="margin-left:4px;">${escapeHtml(b.status.toUpperCase())}</span><br>
               <span style="font-size:0.82rem; color:var(--muted);">
                 ${b.quantity_requested ? `Qty: ${b.quantity_requested} ${escapeHtml(l.unit)} • ` : ""}
                 ${b.delivery_terms ? `${escapeHtml(b.delivery_terms)}` : escapeHtml(b.note || "Standard terms")}
+                • Updated: ${escapeHtml(timeStr)}
               </span>
             </div>
             <strong>${formatINR(b.amount)}</strong>
-          </div>`).join("")
+          </div>`;
+        }).join("")
       : "<p style='color:var(--muted)'>No bids placed on this lot yet. Be the first bidder!</p>";
     document.getElementById("inspectLotBody").innerHTML = `
       ${l.photo_url ? `<img src="${l.photo_url}" style="width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin-bottom:10px;" alt="${escapeHtml(l.crop_name)}">` : ""}
       <div style="font-size:0.9rem; margin-bottom:10px;">
         <strong>Farmer:</strong> ${escapeHtml(l.farmer_name)} (${escapeHtml(l.location)})<br>
-        <strong>Min Reserve:</strong> ${formatINR(l.min_price)} | <strong>Highest Bid:</strong> ${formatINR(l.current_highest_bid)}
+        <strong>Min Reserve:</strong> ${formatINR(l.min_price)} | <strong>Highest Bid:</strong> ${formatINR(l.current_highest_bid)} | <strong>Active Bidders:</strong> ${l.bid_count}
         ${l.description ? `<p style="color:var(--muted); margin:6px 0 0;">${escapeHtml(l.description)}</p>` : ""}
       </div>
-      <h3 style="margin:10px 0 6px;">Bid History (${bids.length})</h3>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin:10px 0 8px;">
+        <h3 style="margin:0;">Active Buyer Bids (${bids.length})</h3>
+        ${l.status === "open" ? `<button type="button" class="btn ${hasBid ? "btn-primary" : "btn-amber"} btn-sm" onclick="closeModal('inspectLotModal'); openBidModal(${l.id});">${hasBid ? "Raise Bid" : "Place Bid"}</button>` : ""}
+      </div>
       ${bidsHtml}
     `;
   } catch (err) {
@@ -371,25 +529,81 @@ async function inspectLot(listingId) {
 
 document.getElementById("placeBidForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const id = document.getElementById("bidListingId").value;
+  if (isSubmittingBid) return;
+
+  const id = Number(document.getElementById("bidListingId").value);
+  const amtVal = Number(document.getElementById("bidAmountInput").value);
+  const cached = marketplaceCache.get(id);
+  const errBox = document.getElementById("bidValidationError");
+  const submitBtn = document.getElementById("bidSubmitBtn");
+
+  errBox.style.display = "none";
+  if (cached) {
+    if (cached.has_active_bid && amtVal <= Number(cached.my_bid_amount || 0)) {
+      const msg = `Your raised bid must be higher than your current bid (${formatINR(cached.my_bid_amount)}).`;
+      errBox.textContent = msg;
+      errBox.style.display = "block";
+      showToast(msg, "error");
+      return;
+    }
+    if (amtVal <= Number(cached.current_highest_bid || 0) || amtVal < Number(cached.min_price || 0)) {
+      const req = Math.max(Number(cached.min_price || 0), Number(cached.current_highest_bid || 0) + (cached.current_highest_bid > 0 ? 1 : 0));
+      const msg = `Bid must be at least ${formatINR(req)}.`;
+      errBox.textContent = msg;
+      errBox.style.display = "block";
+      showToast(msg, "error");
+      return;
+    }
+  }
+
+  isSubmittingBid = true;
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Submitting...";
   try {
     const qtyVal = document.getElementById("bidQtyInput").value;
-    await apiFetch(`/api/listings/${id}/bid/`, {
+    const res = await apiFetch(`/api/listings/${id}/bid/`, {
       method: "POST",
       body: {
-        amount: document.getElementById("bidAmountInput").value,
+        amount: amtVal,
         quantity_requested: qtyVal ? Number(qtyVal) : null,
-        delivery_terms: document.getElementById("bidDeliveryInput").value,
-        note: document.getElementById("bidNoteInput").value,
+        delivery_terms: document.getElementById("bidDeliveryInput").value.trim(),
+        note: document.getElementById("bidNoteInput").value.trim(),
       },
     });
     closeModal("bidModal");
-    showToast("Live bid placed!", "success");
-    await Promise.all([loadMarketplace(), buyerNotifCenter.refresh()]);
+    showToast(res.message || (res.updated ? "Your bid has been raised!" : "Live bid placed!"), "success");
+    const refreshTasks = [loadMarketplace(), buyerNotifCenter.refresh()];
+    if (activeInspectLotId === id) {
+      refreshTasks.push(inspectLot(id));
+    }
+    await Promise.all(refreshTasks);
   } catch (err) {
+    errBox.textContent = err.message;
+    errBox.style.display = "block";
     showToast(err.message, "error");
+  } finally {
+    isSubmittingBid = false;
+    submitBtn.disabled = false;
+    const updatedCached = marketplaceCache.get(id);
+    submitBtn.textContent = updatedCached && updatedCached.has_active_bid ? "Submit Raised Bid" : "Submit Live Bid";
   }
 });
+
+// Dynamic debounced search & immediate filter changes
+document.getElementById("filterQ").addEventListener("input", () => {
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => loadMarketplace(1), 250);
+});
+document.getElementById("filterQ").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    clearTimeout(searchDebounceTimer);
+    loadMarketplace(1);
+  }
+});
+document.getElementById("filterCat").addEventListener("change", () => loadMarketplace(1));
+document.getElementById("filterGrade").addEventListener("change", () => loadMarketplace(1));
+document.getElementById("filterSort").addEventListener("change", () => loadMarketplace(1));
 
 async function loadTransactions() {
   const data = await apiFetch("/api/transactions/");
@@ -503,8 +717,55 @@ document.getElementById("customTopupForm").addEventListener("submit", async (e) 
   document.getElementById("customTopupAmount").value = "";
 });
 
-async function loadBuyerIntel(crop = "Tomato") {
-  const data = await apiFetch(`/api/market/intelligence/?crop=${encodeURIComponent(crop)}&grade=A`);
+async function loadBuyerCategories() {
+  try {
+    const res = await apiFetch("/api/categories/");
+    const sel = document.getElementById("filterCat");
+    if (sel && res.categories) {
+      sel.innerHTML = `<option value="">All Categories</option>` +
+        res.categories.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+    }
+  } catch (err) {
+    console.warn("Could not load buyer categories:", err);
+  }
+}
+
+async function compareCropGrades(cropName) {
+  document.getElementById("compareGradesTitle").textContent = `${cropName} — Quality Grade Comparison (A / B / C)`;
+  document.getElementById("compareGradesBody").innerHTML = "<p style='color:var(--muted)'>Comparing open lots...</p>";
+  document.getElementById("compareGradesModal").classList.add("open");
+  try {
+    const res = await apiFetch(`/api/listings/compare-grades/?crop=${encodeURIComponent(cropName)}`);
+    const rows = res.grades || [];
+    document.getElementById("compareGradesBody").innerHTML = `
+      <div class="alert-banner alert-info" style="font-size:0.84rem;">${escapeHtml(res.disclaimer || "")}</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Grade Tier</th><th>Open Lots</th><th>Total Qty</th><th>Avg Min Price</th><th>Top Live Bid</th><th>Filter</th></tr></thead>
+          <tbody>
+            ${rows.map((g) => `
+              <tr>
+                <td><strong>${escapeHtml(g.label)}</strong></td>
+                <td>${g.open_lots}</td>
+                <td>${g.total_quantity}</td>
+                <td>${formatINR(g.avg_reserve_price)}</td>
+                <td style="color:var(--emerald); font-weight:700;">${formatINR(g.highest_live_bid)}</td>
+                <td><button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('filterQ').value='${escapeHtml(cropName)}'; document.getElementById('filterGrade').value='${g.grade}'; closeModal('compareGradesModal'); loadMarketplace(1);">Filter</button></td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } catch (err) {
+    document.getElementById("compareGradesBody").innerHTML = `<div class="alert-banner alert-error">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function loadBuyerIntel(crop = "Copra") {
+  const [data, demandPayload] = await Promise.all([
+    apiFetch(`/api/market/intelligence/?crop=${encodeURIComponent(crop)}&grade=A`),
+    apiFetch(`/api/market/demand/?crop=${encodeURIComponent(crop)}`),
+  ]);
   const sel = document.getElementById("bIntelCrop");
   if (!sel.options.length && data.available_crops) {
     sel.innerHTML = data.available_crops.map((c) => `<option value="${escapeHtml(c)}" ${c === crop ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
@@ -513,22 +774,23 @@ async function loadBuyerIntel(crop = "Tomato") {
   }
   const df = data.demand_forecast || {};
   document.getElementById("bIntelSummary").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Sample Mandi Avg</div><div class="kpi-value">${formatINR(data.current_avg_modal)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">ML Price Estimate (${escapeHtml(data.forecast_horizon || '7-14d')})</div><div class="kpi-value" style="color:var(--emerald);">${formatINR(data.predicted_modal_price)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Demand Score</div><div class="kpi-value" style="font-size:1.25rem;">${escapeHtml(df.demand_level || data.trend)} (${df.demand_score || 70}/100)</div></div>
-    <div class="kpi-card"><div class="kpi-label">Recommended Mandi</div><div class="kpi-value" style="font-size:1.15rem;">${escapeHtml(data.best_mandi)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Latest Observed Modal</div><div class="kpi-value">${formatINR(data.current_observed_modal || data.current_avg_modal)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ML Forecast (+7d)</div><div class="kpi-value" style="color:var(--emerald);">${data.forecast_available ? formatINR(data.predicted_modal_price) : "Unavailable"}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Independent Demand</div><div class="kpi-value" style="font-size:1.2rem;">${escapeHtml(df.demand_level || "Balanced")} (${df.demand_score || 50}/100)</div></div>
+    <div class="kpi-card"><div class="kpi-label">Best Observed Mandi</div><div class="kpi-value" style="font-size:1.1rem;">${escapeHtml(data.best_mandi)}</div></div>
   `;
   const confText = data.confidence_pct !== null && data.confidence_pct !== undefined
-    ? `Fit R²: <strong>${data.confidence_pct}%</strong>`
-    : `Fit Confidence: <strong>Not reported (insufficient historical records)</strong>`;
+    ? `Validation Accuracy: <strong>${data.confidence_pct}%</strong>`
+    : `Forecast Confidence: <strong>Unavailable (insufficient historical records)</strong>`;
   document.getElementById("bIntelMetaNote").innerHTML =
-    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Seeded Sample')} • ${confText}<br>` +
+    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Seeded Sample')}${data.latest_observed_date ? ` • Report Date: ${escapeHtml(data.latest_observed_date)}` : ''} • ${confText}<br>` +
     `<span>${escapeHtml(data.confidence_note || '')} ${escapeHtml(data.disclaimer || '')}</span>`;
-  renderMarketChart(document.getElementById("bIntelChart"), data.historical_series);
+  renderMarketChart(document.getElementById("bIntelChart"), data.historical_series, data.forecast_available ? data.predicted_modal_price : null);
   renderMandiBars(document.getElementById("bIntelMandis"), data.mandi_comparison);
   renderDemandRecommendations(document.getElementById("bIntelRecommendations"), data, (pickedCrop) => {
     loadBuyerIntel(pickedCrop);
   });
+  renderDemandForecastDashboard(document.getElementById("buyerDemandDashboard"), demandPayload);
 }
 
 document.getElementById("bLoadIntelBtn").addEventListener("click", () => {
@@ -539,7 +801,12 @@ const buyerNotifCenter = initNotificationCenter((tabId) => switchBuyerTab(tabId)
 
 connectLiveStream({
   listing_created: () => loadMarketplace(),
-  bid_placed: () => loadMarketplace(),
+  bid_placed: async (payload) => {
+    await loadMarketplace();
+    if (payload && activeInspectLotId === payload.listing_id) {
+      await inspectLot(payload.listing_id);
+    }
+  },
   bid_accepted: async () => {
     showToast("A bid was accepted! Check Won Bids tab to submit Payment Screenshot & UTR.", "info");
     await Promise.all([loadMarketplace(), loadTransactions(), buyerNotifCenter.refresh()]);
@@ -555,6 +822,7 @@ connectLiveStream({
   notification: () => buyerNotifCenter.refresh(),
 });
 
+loadBuyerCategories();
 loadMarketplace();
 loadTransactions();
 loadWallet();

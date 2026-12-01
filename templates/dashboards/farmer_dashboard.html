@@ -22,6 +22,7 @@
     <div class="kpi-card">
       <div class="kpi-label">Highest Live Bid</div>
       <div class="kpi-value" id="kpiHighestBid">₹0</div>
+      <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">Total Active Bids: <strong id="kpiTotalBids">0</strong></div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Withdrawable Earnings</div>
@@ -100,19 +101,21 @@
         <form id="createListingForm">
           <div class="grid grid-2">
             <div class="form-group">
-              <label class="form-label">Crop Name *</label>
-              <input name="crop_name" class="form-control" placeholder="e.g., Tomato" required>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Category</label>
-              <select name="category" class="form-control">
-                <option value="Vegetables">Vegetables</option>
-                <option value="Grains">Grains</option>
-                <option value="Pulses">Pulses</option>
-                <option value="Spices">Spices</option>
-                <option value="Oilseeds">Oilseeds</option>
+              <label class="form-label" for="farmerCatSelect">Crop Category *</label>
+              <select id="farmerCatSelect" name="category" class="form-control" onchange="onFarmerCategoryChange()">
+                <option value="VEGETABLES">VEGETABLES</option>
               </select>
             </div>
+            <div class="form-group">
+              <label class="form-label" for="farmerSubcatSelect">Select Crop (Subcategory)</label>
+              <select id="farmerSubcatSelect" class="form-control" onchange="onFarmerSubcategoryPick()">
+                <option value="">-- Choose crop or type below --</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="farmerCropNameInput">Crop Name *</label>
+            <input id="farmerCropNameInput" name="crop_name" class="form-control" placeholder="e.g., Copra, Ragi, Tomato" required>
           </div>
           <div class="grid grid-3">
             <div class="form-group">
@@ -130,10 +133,11 @@
             <div class="form-group">
               <label class="form-label">Quality Grade</label>
               <select name="quality_grade" class="form-control">
-                <option value="A">Grade A (Premium)</option>
-                <option value="B">Grade B (Standard)</option>
-                <option value="C">Grade C (Fair)</option>
+                <option value="A">Grade A – Premium Quality</option>
+                <option value="B">Grade B – Standard Quality</option>
+                <option value="C">Grade C – Economy Quality</option>
               </select>
+              <small style="color:var(--muted); font-size:0.74rem;">Self-declared platform tiers (not official AGMARK certification).</small>
             </div>
           </div>
           <div class="grid grid-2">
@@ -171,7 +175,25 @@
     </div>
 
     <div class="card" style="margin-top:18px;">
-      <h2 style="margin-top:0; font-size:1.25rem;">My Crop Listings</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 style="margin:0; font-size:1.25rem;">My Crop Listings</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input id="farmerListSearch" class="form-control" style="width:170px; padding:6px 10px;" placeholder="Filter crop / location..." oninput="renderFarmerListingsGrid()">
+          <select id="farmerListStatus" class="form-control" style="width:auto; padding:6px 10px;" onchange="renderFarmerListingsGrid()">
+            <option value="">All Statuses</option>
+            <option value="open">Open Only</option>
+            <option value="accepted">Bid Accepted</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <select id="farmerListSort" class="form-control" style="width:auto; padding:6px 10px;" onchange="renderFarmerListingsGrid()">
+            <option value="newest">Newest First</option>
+            <option value="highest_bid">Highest Bid</option>
+            <option value="most_bids">Most Bids</option>
+            <option value="crop_name">Crop Name (A-Z)</option>
+          </select>
+        </div>
+      </div>
       <div id="myListingsGrid" class="grid grid-3"></div>
     </div>
   </div>
@@ -256,11 +278,19 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <h2 style="margin:0;">Sales Transactions &amp; Automated Invoices</h2>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <select id="farmerTxFilter" class="form-control" style="width:auto; padding:6px 10px;" onchange="renderFarmerTxTable()">
+            <option value="">All Deals</option>
+            <option value="awaiting_proof">Accepted (Awaiting Proof)</option>
+            <option value="proof_submitted">Proof Submitted (Pending Audit)</option>
+            <option value="verified">Completed &amp; Verified</option>
+            <option value="rejected">Proof Rejected</option>
+          </select>
           <a href="/api/reports/transactions/?report_type=trades&format=csv" class="btn btn-outline btn-sm">Export Sales Report (CSV)</a>
           <a href="/api/reports/transactions/?report_type=withdrawals&format=csv" class="btn btn-outline btn-sm">Export Withdrawals (CSV)</a>
         </div>
       </div>
+      <div id="farmerTxSummaryPills" style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0;"></div>
       <p style="color:var(--muted); font-size:0.9rem;">
         After you accept a bid, the buyer uploads their Payment Screenshot &amp; UTR Number for Admin verification. Open any deal's printable Invoice or download CSV reports anytime.
       </p>
@@ -308,6 +338,7 @@
         </div>
       </div>
       <div id="intelRecommendations"></div>
+      <div id="farmerDemandDashboard"></div>
     </div>
   </div>
 
@@ -419,10 +450,12 @@
       </div>
 
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="What is the fair market price for Tomato?">Tomato Price?</button>
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="Which bid should I accept on my crop?">Bid Recommendation</button>
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="How do I list a crop and earn points?">Listing Guide</button>
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="How does UTR payment verification work?">Payment & UTR Help</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಅರಸೀಕೆರೆ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿ ಬೆಲೆ ಎಷ್ಟು?">ಅರಸೀಕೆರೆ ಕೊಬ್ಬರಿ ಬೆಲೆ?</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಯಾವ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿಗೆ ಹೆಚ್ಚು ಬೆಲೆ ಇದೆ?">ಹೆಚ್ಚು ಕೊಬ್ಬರಿ ಬೆಲೆ ಮಂಡಿ?</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಮುಂದಿನ ವಾರ ಕೊಬ್ಬರಿ ಬೆಲೆ ಏರಿಕೆಯಾಗುತ್ತದೆಯೇ?">ಮುಂದಿನ ವಾರ ಕೊಬ್ಬರಿ?</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="Compare copra prices in Arsikere and Tiptur.">Compare Arsikere vs Tiptur</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="What is the expected Ragi price next week?">Expected Ragi Price?</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="Which bid should I accept on my crop?">Bid Advice</button>
       </div>
 
       <div id="farmerAiChatLog" class="chat-log"></div>
@@ -566,27 +599,37 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 
 let farmerListingsCache = [];
 
-async function loadListings() {
-  const data = await apiFetch("/api/listings/?mine=1");
-  const list = data.listings || [];
-  farmerListingsCache = list;
-  const profSel = document.getElementById("profListingSelect");
-  if (profSel) {
-    const prev = profSel.value;
-    profSel.innerHTML = `<option value="">-- Enter values manually --</option>` +
-      list.map((l) => `<option value="${l.id}">${escapeHtml(l.crop_name)} (${l.quantity} ${escapeHtml(l.unit)} • Top Bid: ${formatINR(l.current_highest_bid)})</option>`).join("");
-    if (prev) profSel.value = prev;
-  }
-  document.getElementById("kpiListings").textContent = list.filter((l) => l.status === "open").length;
-  const maxBid = Math.max(0, ...list.map((l) => l.current_highest_bid));
-  document.getElementById("kpiHighestBid").textContent = formatINR(maxBid);
-
+function renderFarmerListingsGrid() {
+  const q = (document.getElementById("farmerListSearch")?.value || "").trim().toLowerCase();
+  const st = document.getElementById("farmerListStatus")?.value || "";
+  const sort = document.getElementById("farmerListSort")?.value || "newest";
   const grid = document.getElementById("myListingsGrid");
-  if (!list.length) {
-    grid.innerHTML = "<p style='color:var(--muted)'>No crops listed yet. Use the form above to list your first crop for free!</p>";
+
+  let filtered = farmerListingsCache.filter((l) => {
+    if (st && l.status !== st) return false;
+    if (q) {
+      const hay = `${l.crop_name} ${l.location} ${l.category}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (sort === "highest_bid") {
+    filtered.sort((a, b) => (b.current_highest_bid || b.min_price) - (a.current_highest_bid || a.min_price));
+  } else if (sort === "most_bids") {
+    filtered.sort((a, b) => (b.bid_count || 0) - (a.bid_count || 0));
+  } else if (sort === "crop_name") {
+    filtered.sort((a, b) => (a.crop_name || "").localeCompare(b.crop_name || ""));
+  }
+
+  if (!filtered.length) {
+    grid.innerHTML = farmerListingsCache.length
+      ? "<p style='color:var(--muted)'>No matching listings for current filter.</p>"
+      : "<p style='color:var(--muted)'>No crops listed yet. Use the form above to list your first crop for free!</p>";
     return;
   }
-  grid.innerHTML = list
+
+  grid.innerHTML = filtered
     .map((l) => {
       const badgeClass = l.status === "open" ? "pill-green" : l.status === "accepted" ? "pill-amber" : "pill-indigo";
       return `
@@ -604,11 +647,32 @@ async function loadListings() {
           <span>Top Bid: <strong style="color:var(--emerald);">${formatINR(l.current_highest_bid)}</strong></span>
         </div>
         <button type="button" class="btn btn-outline btn-sm" style="width:100%; margin-top:10px;" onclick="selectListing(${l.id}, true)">
-          Inspect ${l.bid_count} Bid(s)
+          Inspect ${l.bid_count} Unique Bidder(s)
         </button>
       </div>`;
     })
     .join("");
+}
+
+async function loadListings() {
+  const data = await apiFetch("/api/listings/?mine=1&status=all&page_size=100");
+  const list = data.listings || [];
+  farmerListingsCache = list;
+  const profSel = document.getElementById("profListingSelect");
+  if (profSel) {
+    const prev = profSel.value;
+    profSel.innerHTML = `<option value="">-- Enter values manually --</option>` +
+      list.map((l) => `<option value="${l.id}">${escapeHtml(l.crop_name)} (${l.quantity} ${escapeHtml(l.unit)} • Top Bid: ${formatINR(l.current_highest_bid)})</option>`).join("");
+    if (prev) profSel.value = prev;
+  }
+  document.getElementById("kpiListings").textContent = list.filter((l) => l.status === "open").length;
+  const maxBid = Math.max(0, ...list.map((l) => l.current_highest_bid));
+  document.getElementById("kpiHighestBid").textContent = formatINR(maxBid);
+  const totalBids = list.reduce((sum, l) => sum + Number(l.bid_count || 0), 0);
+  const tbEl = document.getElementById("kpiTotalBids");
+  if (tbEl) tbEl.textContent = totalBids;
+
+  renderFarmerListingsGrid();
 
   if (!selectedListingId && list.length) {
     selectListing(list[0].id, false);
@@ -634,7 +698,7 @@ function renderBidsMarkup(l, bids) {
           <small style="color:var(--muted);">
             Qty: ${b.quantity_requested || l.quantity} ${escapeHtml(l.unit)} •
             Status: ${escapeHtml(b.status.toUpperCase())} •
-            ${new Date(b.created_at).toLocaleString()}
+            ${new Date(b.updated_at || b.created_at).toLocaleString()}
             ${b.delivery_terms ? ' • Delivery: ' + escapeHtml(b.delivery_terms) : ''}
             ${b.note ? ' • ' + escapeHtml(b.note) : ''}
           </small>
@@ -765,6 +829,7 @@ async function loadEarnings() {
 
 document.getElementById("withdrawForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const submitBtn = e.target.querySelector("button[type='submit']");
   const method = document.getElementById("withdrawMethod").value;
   const payload = {
     amount: document.getElementById("withdrawAmount").value,
@@ -774,6 +839,7 @@ document.getElementById("withdrawForm").addEventListener("submit", async (e) => 
     account_number: document.getElementById("withdrawAccount").value.trim(),
     ifsc_code: document.getElementById("withdrawIfsc").value.trim(),
   };
+  if (submitBtn) submitBtn.disabled = true;
   try {
     const res = await apiFetch("/api/farmer/withdraw/", { method: "POST", body: payload });
     showToast(`Withdrew ${formatINR(res.withdrawal.amount)} (${res.withdrawal.reference_code})!`, "success");
@@ -782,18 +848,25 @@ document.getElementById("withdrawForm").addEventListener("submit", async (e) => 
     await loadEarnings();
   } catch (err) {
     showToast(err.message, "error");
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
-async function loadTransactions() {
-  const data = await apiFetch("/api/transactions/");
-  const txs = data.transactions || [];
+let farmerTxCache = [];
+
+function renderFarmerTxTable() {
+  const stFilter = document.getElementById("farmerTxFilter")?.value || "";
+  const rows = stFilter
+    ? farmerTxCache.filter((t) => t.verification_status === stFilter)
+    : farmerTxCache;
+
   const tbody = document.getElementById("farmerTxBody");
-  if (!txs.length) {
-    tbody.innerHTML = "<tr><td colspan='9' style='color:var(--muted);'>No accepted deals yet.</td></tr>";
+  if (!rows.length) {
+    tbody.innerHTML = "<tr><td colspan='9' style='color:var(--muted);'>No matching sales deals found.</td></tr>";
     return;
   }
-  tbody.innerHTML = txs
+  tbody.innerHTML = rows
     .map((t) => {
       const cls = t.verification_status === "verified" ? "pill-green" : t.verification_status === "rejected" ? "pill-red" : "pill-amber";
       return `
@@ -810,6 +883,23 @@ async function loadTransactions() {
       </tr>`;
     })
     .join("");
+}
+
+async function loadTransactions() {
+  const data = await apiFetch("/api/transactions/");
+  farmerTxCache = data.transactions || [];
+  const acceptedCount = farmerTxCache.filter((t) => t.verification_status === "awaiting_proof").length;
+  const auditCount = farmerTxCache.filter((t) => t.verification_status === "proof_submitted").length;
+  const completedCount = farmerTxCache.filter((t) => t.verification_status === "verified").length;
+  const pillsEl = document.getElementById("farmerTxSummaryPills");
+  if (pillsEl) {
+    pillsEl.innerHTML = `
+      <span class="pill pill-amber">Accepted (Awaiting Proof): ${acceptedCount}</span>
+      <span class="pill pill-indigo">Pending Admin Audit: ${auditCount}</span>
+      <span class="pill pill-green">Completed &amp; Verified: ${completedCount}</span>
+    `;
+  }
+  renderFarmerTxTable();
 }
 
 function openImg(url) {
@@ -944,8 +1034,46 @@ document.getElementById("equipmentOrderForm").addEventListener("submit", async (
   }
 });
 
-async function loadMarketIntel(crop = "Tomato", grade = "A") {
-  const data = await apiFetch(`/api/market/intelligence/?crop=${encodeURIComponent(crop)}&grade=${encodeURIComponent(grade)}`);
+let farmerCategoriesCache = [];
+
+async function loadFarmerCategories() {
+  try {
+    const res = await apiFetch("/api/categories/");
+    farmerCategoriesCache = res.categories || [];
+    const catSel = document.getElementById("farmerCatSelect");
+    if (catSel && farmerCategoriesCache.length) {
+      catSel.innerHTML = farmerCategoriesCache
+        .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`)
+        .join("");
+      onFarmerCategoryChange();
+    }
+  } catch (err) {
+    console.warn("Could not load categories:", err);
+  }
+}
+
+function onFarmerCategoryChange() {
+  const catName = document.getElementById("farmerCatSelect")?.value || "";
+  const subSel = document.getElementById("farmerSubcatSelect");
+  if (!subSel) return;
+  const cat = farmerCategoriesCache.find((c) => c.name.toLowerCase() === catName.toLowerCase());
+  const subs = cat ? (cat.subcategories || []) : [];
+  subSel.innerHTML = `<option value="">-- Choose crop from ${escapeHtml(catName || "category")} --</option>` +
+    subs.map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}${s.kannada_name ? ` (${escapeHtml(s.kannada_name)})` : ""}</option>`).join("");
+}
+
+function onFarmerSubcategoryPick() {
+  const val = document.getElementById("farmerSubcatSelect")?.value || "";
+  if (val) {
+    document.getElementById("farmerCropNameInput").value = val;
+  }
+}
+
+async function loadMarketIntel(crop = "Copra", grade = "A") {
+  const [data, demandPayload] = await Promise.all([
+    apiFetch(`/api/market/intelligence/?crop=${encodeURIComponent(crop)}&grade=${encodeURIComponent(grade)}`),
+    apiFetch(`/api/market/demand/?crop=${encodeURIComponent(crop)}`),
+  ]);
   const cropSel = document.getElementById("intelCrop");
   if (!cropSel.options.length && data.available_crops) {
     cropSel.innerHTML = data.available_crops.map((c) => `<option value="${escapeHtml(c)}" ${c === crop ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
@@ -953,23 +1081,28 @@ async function loadMarketIntel(crop = "Tomato", grade = "A") {
     cropSel.value = crop;
   }
   const df = data.demand_forecast || {};
+  const updDate = data.latest_observed_date ? ` • Report Date: ${escapeHtml(data.latest_observed_date)}` : "";
   document.getElementById("intelSummary").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Sample Mandi Avg</div><div class="kpi-value">${formatINR(data.current_avg_modal)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">ML Price Estimate (${escapeHtml(data.forecast_horizon || '7-14d')})</div><div class="kpi-value" style="color:var(--emerald);">${formatINR(data.predicted_modal_price)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Demand Forecast</div><div class="kpi-value" style="font-size:1.25rem;">${escapeHtml(df.demand_level || data.trend)} (${df.demand_score || 70}/100)</div></div>
-    <div class="kpi-card"><div class="kpi-label">Recommended Mandi</div><div class="kpi-value" style="font-size:1.15rem;">${escapeHtml(data.best_mandi)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Latest Observed Modal</div><div class="kpi-value">${formatINR(data.current_observed_modal || data.current_avg_modal)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ML Forecast (+7d / +30d)</div><div class="kpi-value" style="color:var(--emerald);">${data.forecast_available ? `${formatINR(data.predicted_modal_price)} / ${formatINR(data.predicted_30d_modal_price)}` : "Unavailable"}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Independent Demand</div><div class="kpi-value" style="font-size:1.2rem;">${escapeHtml(df.demand_level || "Balanced")} (${df.demand_score || 50}/100)</div></div>
+    <div class="kpi-card"><div class="kpi-label">Best Observed Mandi</div><div class="kpi-value" style="font-size:1.1rem;">${escapeHtml(data.best_mandi)}</div></div>
   `;
   const confText = data.confidence_pct !== null && data.confidence_pct !== undefined
-    ? `Fit R²: <strong>${data.confidence_pct}%</strong>`
-    : `Fit Confidence: <strong>Not reported (insufficient historical records)</strong>`;
+    ? `Validation Accuracy: <strong>${data.confidence_pct}%</strong>`
+    : `Forecast Confidence: <strong>Unavailable (insufficient historical data)</strong>`;
+  const factorsHtml = (data.influencing_factors || []).length
+    ? `<br><strong>Key Factors:</strong> ${escapeHtml(data.influencing_factors.join(" • "))}`
+    : "";
   document.getElementById("intelMetaNote").innerHTML =
-    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Seeded Sample')} • ${confText}<br>` +
-    `<span>${escapeHtml(data.confidence_note || '')} ${escapeHtml(data.disclaimer || '')}</span>`;
-  renderMarketChart(document.getElementById("intelChart"), data.historical_series);
+    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Seeded Sample')}${updDate} • ${confText}<br>` +
+    `<span>${escapeHtml(data.confidence_note || '')} ${escapeHtml(data.disclaimer || '')}</span>${factorsHtml}`;
+  renderMarketChart(document.getElementById("intelChart"), data.historical_series, data.forecast_available ? data.predicted_modal_price : null);
   renderMandiBars(document.getElementById("intelMandis"), data.mandi_comparison);
   renderDemandRecommendations(document.getElementById("intelRecommendations"), data, (pickedCrop) => {
     loadMarketIntel(pickedCrop, document.getElementById("intelGrade").value);
   });
+  renderDemandForecastDashboard(document.getElementById("farmerDemandDashboard"), demandPayload);
 }
 
 document.getElementById("loadIntelBtn").addEventListener("click", () => {
@@ -978,6 +1111,8 @@ document.getElementById("loadIntelBtn").addEventListener("click", () => {
 
 document.getElementById("createListingForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const submitBtn = e.target.querySelector("button[type='submit']");
+  if (submitBtn) submitBtn.disabled = true;
   const fd = new FormData(e.target);
   try {
     const res = await apiFetch("/api/listings/", { method: "POST", body: fd });
@@ -988,6 +1123,8 @@ document.getElementById("createListingForm").addEventListener("submit", async (e
     await Promise.all([loadListings(), loadRewardsAndEquipment()]);
   } catch (err) {
     showToast(err.message, "error");
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
@@ -1015,6 +1152,7 @@ connectLiveStream({
 });
 
 // Initial load
+loadFarmerCategories();
 loadListings();
 loadTransactions();
 loadEarnings();

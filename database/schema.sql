@@ -15,6 +15,25 @@ CREATE TABLE users (
     location VARCHAR(120) DEFAULT '',
     business_name VARCHAR(150) DEFAULT '',
     is_suspended BOOLEAN DEFAULT FALSE,
+    is_demo BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE crop_categories (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(80) UNIQUE NOT NULL,
+    slug VARCHAR(90) UNIQUE NOT NULL,
+    display_order SMALLINT DEFAULT 0,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE crop_subcategories (
+    id BIGSERIAL PRIMARY KEY,
+    category_id BIGINT NOT NULL REFERENCES crop_categories(id) ON DELETE CASCADE,
+    name VARCHAR(100) UNIQUE NOT NULL,
+    kannada_name VARCHAR(100) DEFAULT '',
+    is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -22,7 +41,8 @@ CREATE TABLE crop_listings (
     id BIGSERIAL PRIMARY KEY,
     farmer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     crop_name VARCHAR(100) NOT NULL,
-    category VARCHAR(60) DEFAULT 'Vegetables',
+    category VARCHAR(60) DEFAULT 'VEGETABLES',
+    subcategory_id BIGINT REFERENCES crop_subcategories(id) ON DELETE SET NULL,
     quantity NUMERIC(10, 2) NOT NULL,
     unit VARCHAR(20) DEFAULT 'Quintal',
     quality_grade VARCHAR(2) DEFAULT 'A',
@@ -33,6 +53,7 @@ CREATE TABLE crop_listings (
     description TEXT DEFAULT '',
     photo VARCHAR(255),
     status VARCHAR(20) DEFAULT 'open',
+    is_demo BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -42,10 +63,17 @@ CREATE TABLE bids (
     listing_id BIGINT NOT NULL REFERENCES crop_listings(id) ON DELETE CASCADE,
     buyer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     amount NUMERIC(12, 2) NOT NULL,
+    quantity_requested NUMERIC(10, 2),
+    delivery_terms VARCHAR(160) DEFAULT '',
     status VARCHAR(16) DEFAULT 'active',
     note VARCHAR(200) DEFAULT '',
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX unique_open_bid_per_buyer_listing
+    ON bids (listing_id, buyer_id)
+    WHERE status IN ('active', 'outbid');
 
 CREATE TABLE transactions (
     id BIGSERIAL PRIMARY KEY,
@@ -112,14 +140,38 @@ CREATE TABLE equipment_items (
 CREATE TABLE market_price_records (
     id BIGSERIAL PRIMARY KEY,
     crop_name VARCHAR(80) NOT NULL,
+    variety VARCHAR(80) DEFAULT 'FAQ',
     mandi_name VARCHAR(100) NOT NULL,
+    district VARCHAR(80) DEFAULT '',
     state VARCHAR(60) DEFAULT 'Karnataka',
     min_price NUMERIC(10, 2) NOT NULL,
     max_price NUMERIC(10, 2) NOT NULL,
     modal_price NUMERIC(10, 2) NOT NULL,
     arrival_tonnes NUMERIC(8, 2) DEFAULT 25.00,
+    unit VARCHAR(24) DEFAULT 'INR/Quintal',
     price_date DATE NOT NULL,
-    source VARCHAR(40) DEFAULT 'Agmarknet'
+    source VARCHAR(60) DEFAULT 'Agmarknet (Demo Sample)',
+    is_demo BOOLEAN DEFAULT TRUE,
+    fetched_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (crop_name, variety, mandi_name, price_date, source)
+);
+
+CREATE TABLE search_query_stats (
+    id BIGSERIAL PRIMARY KEY,
+    keyword VARCHAR(80) UNIQUE NOT NULL,
+    matched_crop VARCHAR(100) DEFAULT '',
+    search_count INTEGER DEFAULT 1,
+    last_searched_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE admin_audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    admin_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    action VARCHAR(48) NOT NULL,
+    target_type VARCHAR(40) NOT NULL,
+    target_id INTEGER,
+    summary VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE farmer_withdrawals (

@@ -9,7 +9,7 @@ from decimal import Decimal
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinValueValidator
 from django.db import models
-from django.db.models import Sum
+from django.db.models import Q, Sum
 
 
 class User(AbstractUser):
@@ -30,6 +30,7 @@ class User(AbstractUser):
     location = models.CharField(max_length=120, blank=True)
     business_name = models.CharField(max_length=150, blank=True)
     is_suspended = models.BooleanField(default=False)
+    is_demo = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
@@ -65,6 +66,38 @@ class OTPChallenge(models.Model):
         ordering = ["-created_at"]
 
 
+class CropCategory(models.Model):
+    """Dynamic top-level agricultural crop categories managed by Admin."""
+
+    name = models.CharField(max_length=80, unique=True)
+    slug = models.SlugField(max_length=90, unique=True)
+    display_order = models.PositiveSmallIntegerField(default=0)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["display_order", "name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class CropSubcategory(models.Model):
+    """Individual crop / commodity under a CropCategory."""
+
+    category = models.ForeignKey(CropCategory, on_delete=models.CASCADE, related_name="subcategories")
+    name = models.CharField(max_length=100, unique=True)
+    kannada_name = models.CharField(max_length=100, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.category.name})"
+
+
 class CropListing(models.Model):
     """Produce listed by a farmer for real-time buyer bidding."""
 
@@ -75,13 +108,16 @@ class CropListing(models.Model):
         CANCELLED = "cancelled", "Cancelled"
 
     class Grade(models.TextChoices):
-        A = "A", "Grade A (Premium)"
-        B = "B", "Grade B (Standard)"
-        C = "C", "Grade C (Fair)"
+        A = "A", "Grade A – Premium Quality"
+        B = "B", "Grade B – Standard Quality"
+        C = "C", "Grade C – Economy Quality"
 
     farmer = models.ForeignKey(User, on_delete=models.CASCADE, related_name="crop_listings")
     crop_name = models.CharField(max_length=100, db_index=True)
-    category = models.CharField(max_length=60, default="Vegetables", db_index=True)
+    category = models.CharField(max_length=60, default="VEGETABLES", db_index=True)
+    subcategory = models.ForeignKey(
+        CropSubcategory, on_delete=models.SET_NULL, null=True, blank=True, related_name="listings"
+    )
     quantity = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.1"))])
     unit = models.CharField(max_length=20, default="Quintal")
     quality_grade = models.CharField(max_length=2, choices=Grade.choices, default=Grade.A)
@@ -95,11 +131,15 @@ class CropListing(models.Model):
     description = models.TextField(blank=True)
     photo = models.ImageField(upload_to="crops/", null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN, db_index=True)
+    is_demo = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["status", "category", "quality_grade"]),
+        ]
 
     def __str__(self) -> str:
         return f"{self.crop_name} ({self.quantity} {self.unit}) - {self.status}"
@@ -122,9 +162,17 @@ class Bid(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE, db_index=True)
     note = models.CharField(max_length=200, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-amount", "-created_at"]
+        ordering = ["-amount", "-updated_at", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["listing", "buyer"],
+                condition=Q(status__in=["active", "outbid"]),
+                name="unique_open_bid_per_buyer_listing",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Bid INR {self.amount} on {self.listing_id} by {self.buyer_id}"
@@ -169,6 +217,9 @@ class Transaction(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["verification_status", "-created_at"]),
+        ]
 
     def __str__(self) -> str:
         return f"TX #{self.id} ({self.receipt_number}) - {self.verification_status}"
@@ -267,20 +318,34 @@ class EquipmentOrder(models.Model):
 
 
 class MarketPriceRecord(models.Model):
-    """Historical mandi price dataset (Agmarknet / data.gov.in / eNAM attribution)."""
+    """Historical mandi price dataset (Agmarknet / data.gov.in / eNAM / Sujala LRI)."""
 
     crop_name = models.CharField(max_length=80, db_index=True)
+    variety = models.CharField(max_length=80, blank=True, default="FAQ")
     mandi_name = models.CharField(max_length=100, db_index=True)
+    district = models.CharField(max_length=80, blank=True, default="")
     state = models.CharField(max_length=60, default="Karnataka")
     min_price = models.DecimalField(max_digits=10, decimal_places=2)
     max_price = models.DecimalField(max_digits=10, decimal_places=2)
     modal_price = models.DecimalField(max_digits=10, decimal_places=2)
     arrival_tonnes = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("25.00"))
+    unit = models.CharField(max_length=24, default="INR/Quintal")
     price_date = models.DateField(db_index=True)
-    source = models.CharField(max_length=40, default="Agmarknet")
+    source = models.CharField(max_length=60, default="Agmarknet (Demo Sample)")
+    is_demo = models.BooleanField(default=True, db_index=True)
+    fetched_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-price_date", "crop_name"]
+        indexes = [
+            models.Index(fields=["crop_name", "mandi_name", "-price_date"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["crop_name", "variety", "mandi_name", "price_date", "source"],
+                name="unique_daily_mandi_price_record",
+            )
+        ]
 
 
 class FarmerWithdrawal(models.Model):
@@ -335,3 +400,37 @@ class Notification(models.Model):
 
     def __str__(self) -> str:
         return f"Notif({self.user_id}): {self.title}"
+
+
+class AdminAuditLog(models.Model):
+    """Immutable audit log of sensitive administrative actions."""
+
+    admin_user = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name="admin_audit_logs"
+    )
+    action = models.CharField(max_length=48, db_index=True)
+    target_type = models.CharField(max_length=40)
+    target_id = models.PositiveIntegerField(null=True, blank=True)
+    summary = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.action} ({self.target_type}#{self.target_id})"
+
+
+class SearchQueryStat(models.Model):
+    """Aggregated privacy-safe buyer crop search signals for demand forecasting."""
+
+    keyword = models.CharField(max_length=80, unique=True)
+    matched_crop = models.CharField(max_length=100, blank=True, db_index=True)
+    search_count = models.PositiveIntegerField(default=1)
+    last_searched_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-search_count", "-last_searched_at"]
+
+    def __str__(self) -> str:
+        return f"{self.keyword} ({self.search_count})"

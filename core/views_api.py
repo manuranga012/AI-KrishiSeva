@@ -4,24 +4,34 @@ Supports both Django Session cookies (dashboards) and HS256 Bearer JWT (API clie
 """
 
 import json
+import re
 import secrets
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
-from django.db.models import Count, Q, Sum
+from django.core.paginator import Paginator
+from django.db import IntegrityError
+from django.db.models import Avg, Count, F, Min, Max, Q, Sum
 from django.http import JsonResponse, StreamingHttpResponse
 from django.utils import timezone
+from django.utils.text import slugify
 from django.views.decorators.http import require_GET, require_http_methods
 
-from ai_ml.ai_agent import generate_ai_reply
+from ai_ml.ai_agent import _detect_crop, generate_ai_reply
+from ai_ml.demand_forecaster import get_demand_dashboard_data
 from ai_ml.languages import SCHEDULED_LANGUAGES
+from ai_ml.market_sync import sync_market_prices
 from ai_ml.ml_predictor import DEFAULT_CROP_BASELINES, predict_crop_price
 
+from .demo_data import ensure_crop_categories_seeded, load_demo_dataset, reset_demo_dataset
 from .models import (
+    AdminAuditLog,
     Bid,
+    CropCategory,
     CropListing,
+    CropSubcategory,
     EquipmentItem,
     EquipmentOrder,
     FarmerWithdrawal,
@@ -29,6 +39,7 @@ from .models import (
     Notification,
     OTPChallenge,
     RewardPointLedger,
+    SearchQueryStat,
     Transaction,
     User,
     Wallet,
@@ -53,6 +64,7 @@ from .services import (
     create_notification,
     get_farmer_earnings_summary,
     get_or_create_wallet,
+    log_admin_action,
     notify_admins,
     place_live_bid,
     purchase_equipment,
@@ -96,6 +108,7 @@ def _serialize_user(user: User) -> dict:
         "reward_points": user.reward_points_balance,
         "wallet_balance": wallet_balance,
         "is_suspended": user.is_suspended,
+        "is_demo": user.is_demo,
         "created_at": user.created_at.isoformat(),
     }
 
@@ -357,36 +370,127 @@ def api_me(request):
 # ---------------------------------------------------------------------------
 
 
+CATEGORY_ALIASES = {
+    "vegetables": ["VEGETABLES", "Vegetables"],
+    "cereals & millets": ["CEREALS & MILLETS", "Grains", "Cereals & Millets"],
+    "grains": ["CEREALS & MILLETS", "Grains"],
+    "oil seeds": ["OIL SEEDS", "Oilseeds", "Oil Seeds"],
+    "oilseeds": ["OIL SEEDS", "Oilseeds"],
+    "fruits": ["FRUITS", "Fruits"],
+    "honey": ["HONEY", "Honey"],
+    "plantation crops": ["PLANTATION CROPS", "Plantation Crops"],
+    "spices": ["SPICES", "Spices"],
+    "pulses": ["PULSES", "Pulses"],
+}
+
+
+def _record_search_signal(keyword: str) -> None:
+    cleaned = (keyword or "").strip().lower()[:80]
+    if len(cleaned) < 2:
+        return
+    try:
+        matched = _detect_crop(cleaned) or ""
+        stat, created = SearchQueryStat.objects.get_or_create(
+            keyword=cleaned,
+            defaults={"matched_crop": matched, "search_count": 1},
+        )
+        if not created:
+            SearchQueryStat.objects.filter(id=stat.id).update(
+                search_count=F("search_count") + 1,
+                matched_crop=matched or stat.matched_crop,
+                last_searched_at=timezone.now(),
+            )
+    except Exception:
+        pass
+
+
 @require_http_methods(["GET", "POST"])
 def api_listings(request):
+    viewer = get_request_user(request)
     if request.method == "GET":
-        qs = CropListing.objects.select_related("farmer").prefetch_related("bids__buyer")
+        qs = CropListing.objects.select_related("farmer", "subcategory").prefetch_related("bids__buyer")
         q = (request.GET.get("q") or "").strip()
         category = (request.GET.get("category") or "").strip()
         grade = (request.GET.get("grade") or "").strip()
         location = (request.GET.get("location") or "").strip()
-        status_filter = (request.GET.get("status") or "").strip()
+        status_filter = (request.GET.get("status") or "").strip().lower()
         mine = request.GET.get("mine") == "1"
 
         if q:
-            qs = qs.filter(
-                Q(crop_name__icontains=q) | Q(location__icontains=q) | Q(description__icontains=q)
-            )
+            _record_search_signal(q)
+            tokens = [tok for tok in re.split(r"\s+", q) if tok]
+            for tok in tokens:
+                qs = qs.filter(
+                    Q(crop_name__icontains=tok)
+                    | Q(location__icontains=tok)
+                    | Q(farmer__location__icontains=tok)
+                    | Q(category__icontains=tok)
+                    | Q(description__icontains=tok)
+                )
         if category:
-            qs = qs.filter(category__iexact=category)
+            alias_values = CATEGORY_ALIASES.get(category.lower())
+            if alias_values:
+                cat_q = Q()
+                for val in alias_values:
+                    cat_q |= Q(category__iexact=val)
+                cat_q |= Q(subcategory__category__name__iexact=category)
+                qs = qs.filter(cat_q)
+            else:
+                qs = qs.filter(Q(category__iexact=category) | Q(subcategory__category__name__iexact=category))
         if grade:
             qs = qs.filter(quality_grade__iexact=grade)
         if location:
-            qs = qs.filter(location__icontains=location)
-        if status_filter:
-            qs = qs.filter(status=status_filter)
-        if mine:
-            user = get_request_user(request)
-            if not user:
-                return JsonResponse({"error": "Authentication required."}, status=401)
-            qs = qs.filter(farmer=user)
+            qs = qs.filter(Q(location__icontains=location) | Q(farmer__location__icontains=location))
 
-        return JsonResponse({"listings": [serialize_listing(item) for item in qs[:100]]})
+        if mine:
+            if not viewer:
+                return JsonResponse({"error": "Authentication required."}, status=401)
+            qs = qs.filter(farmer=viewer)
+            if status_filter and status_filter != "all":
+                qs = qs.filter(status=status_filter)
+        else:
+            if status_filter == "all" and viewer and viewer.role == User.Role.ADMIN:
+                pass
+            elif status_filter in dict(CropListing.Status.choices):
+                qs = qs.filter(status=status_filter)
+            else:
+                qs = qs.filter(status=CropListing.Status.OPEN)
+
+        sort_key = (request.GET.get("sort") or "newest").strip().lower()
+        sort_map = {
+            "newest": ("-created_at", "-id"),
+            "highest_bid": ("-current_highest_bid", "-min_price", "-created_at"),
+            "lowest_price": ("min_price", "current_highest_bid", "-created_at"),
+            "crop_name": ("crop_name", "-created_at"),
+        }
+        order_fields = sort_map.get(sort_key, sort_map["newest"])
+        qs = qs.distinct().order_by(*order_fields)
+
+        try:
+            page_num = max(1, int(request.GET.get("page") or 1))
+        except (TypeError, ValueError):
+            page_num = 1
+        try:
+            page_size = min(100, max(1, int(request.GET.get("page_size") or 24)))
+        except (TypeError, ValueError):
+            page_size = 24
+
+        paginator = Paginator(qs, page_size)
+        page_obj = paginator.get_page(page_num)
+
+        return JsonResponse(
+            {
+                "listings": [serialize_listing(item, current_user=viewer) for item in page_obj.object_list],
+                "pagination": {
+                    "page": page_obj.number,
+                    "page_size": page_size,
+                    "total": paginator.count,
+                    "total_pages": paginator.num_pages,
+                    "has_next": page_obj.has_next(),
+                    "has_prev": page_obj.has_previous(),
+                },
+            }
+        )
 
     # POST -> Farmer creates new crop listing
     user = get_request_user(request)
@@ -425,10 +529,15 @@ def api_listings(request):
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
 
+    sub_id = data.get("subcategory_id")
+    sub_obj = CropSubcategory.objects.filter(id=sub_id).first() if sub_id else CropSubcategory.objects.filter(name__iexact=crop_name).first()
+    cat_value = (data.get("category") or (sub_obj.category.name if sub_obj else "VEGETABLES")).strip()
+
     listing = CropListing.objects.create(
         farmer=user,
         crop_name=crop_name,
-        category=(data.get("category") or "Vegetables").strip(),
+        category=cat_value,
+        subcategory=sub_obj,
         quantity=quantity,
         unit=(data.get("unit") or "Quintal").strip(),
         quality_grade=grade,
@@ -437,6 +546,7 @@ def api_listings(request):
         harvest_date=data.get("harvest_date") or None,
         description=(data.get("description") or "").strip(),
         photo=photo,
+        is_demo=user.is_demo,
     )
     award_points(user, 25, f"Listed {listing.crop_name} ({listing.quantity} {listing.unit})", f"LST-{listing.id}")
     create_notification(
@@ -453,11 +563,15 @@ def api_listings(request):
 
 @require_GET
 def api_listing_detail(request, listing_id: int):
-    listing = CropListing.objects.select_related("farmer").filter(id=listing_id).first()
+    viewer = get_request_user(request)
+    listing = CropListing.objects.select_related("farmer").prefetch_related("bids__buyer").filter(id=listing_id).first()
     if not listing:
         return JsonResponse({"error": "Listing not found."}, status=404)
-    bids = [serialize_bid(b) for b in listing.bids.select_related("buyer").order_by("-amount", "-created_at")]
-    return JsonResponse({"listing": serialize_listing(listing), "bids": bids})
+    bids_qs = listing.bids.select_related("buyer").order_by("-amount", "-updated_at", "-created_at")
+    if listing.status == CropListing.Status.OPEN:
+        bids_qs = bids_qs.filter(status__in=[Bid.Status.ACTIVE, Bid.Status.OUTBID])
+    bids = [serialize_bid(b) for b in bids_qs]
+    return JsonResponse({"listing": serialize_listing(listing, current_user=viewer), "bids": bids})
 
 
 # ---------------------------------------------------------------------------
@@ -471,8 +585,12 @@ def api_place_bid(request, listing_id: int):
     data = _json_body(request)
     try:
         amount = Decimal(str(data.get("amount", "0")))
+        if not amount.is_finite():
+            raise InvalidOperation()
         qty_raw = data.get("quantity_requested")
         qty_req = Decimal(str(qty_raw)) if qty_raw not in (None, "") else None
+        if qty_req is not None and not qty_req.is_finite():
+            raise InvalidOperation()
     except InvalidOperation:
         return JsonResponse({"error": "Invalid bid amount or quantity."}, status=400)
 
@@ -489,8 +607,20 @@ def api_place_bid(request, listing_id: int):
         return JsonResponse({"error": "Listing not found."}, status=404)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+    except IntegrityError:
+        return JsonResponse({"error": "Bid update conflict detected. Please refresh and retry."}, status=409)
 
-    return JsonResponse({"bid": serialize_bid(bid)}, status=201)
+    updated = bool(getattr(bid, "_was_updated", False))
+    bid.listing.refresh_from_db()
+    return JsonResponse(
+        {
+            "bid": serialize_bid(bid),
+            "listing": serialize_listing(bid.listing, current_user=request.api_user),
+            "updated": updated,
+            "message": "Your bid has been raised!" if updated else "Live bid placed!",
+        },
+        status=200 if updated else 201,
+    )
 
 
 @require_http_methods(["POST"])
@@ -674,7 +804,7 @@ def api_admin_wallet_refund(request):
         return JsonResponse({"error": "Buyer not found."}, status=404)
     try:
         amount = Decimal(str(data.get("amount", "0")))
-        entry = wallet_refund(buyer, amount, data.get("reason") or "Admin Refund")
+        entry = wallet_refund(buyer, amount, data.get("reason") or "Admin Refund", admin_user=request.api_user)
     except (InvalidOperation, ValueError) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
 
@@ -757,11 +887,17 @@ def api_equipment(request):
         data = _json_body(request)
         image_file = None
     try:
+        item_name = (data.get("name") or "").strip()
+        item_price = Decimal(str(data.get("price", "0")))
+        if not item_name or item_price <= 0:
+            return JsonResponse({"error": "Equipment name and positive price are required."}, status=400)
+        if image_file:
+            _validate_image_file(image_file)
         item = EquipmentItem.objects.create(
-            name=(data.get("name") or "").strip(),
+            name=item_name,
             category=data.get("category") or EquipmentItem.Category.SEEDS,
             description=(data.get("description") or "").strip(),
-            price=Decimal(str(data.get("price", "0"))),
+            price=item_price,
             sponsor_name=(data.get("sponsor_name") or "AgriCare Sponsor").strip(),
             sponsor_discount_pct=min(70, max(0, int(data.get("sponsor_discount_pct", 10)))),
             member_discount_pct=min(30, max(0, int(data.get("member_discount_pct", 5)))),
@@ -772,6 +908,13 @@ def api_equipment(request):
         )
     except Exception as exc:
         return JsonResponse({"error": f"Invalid equipment data: {exc}"}, status=400)
+    log_admin_action(
+        user,
+        "create_equipment",
+        "EquipmentItem",
+        item.id,
+        f"Added equipment '{item.name}' (INR {item.price}, stock {item.stock})",
+    )
     return JsonResponse({"id": item.id, "name": item.name}, status=201)
 
 
@@ -798,6 +941,13 @@ def api_equipment_update(request, item_id: int):
     if "is_active" in data:
         item.is_active = bool(data["is_active"])
     item.save()
+    log_admin_action(
+        request.api_user,
+        "update_equipment",
+        "EquipmentItem",
+        item.id,
+        f"Updated equipment '{item.name}' (price INR {item.price}, stock {item.stock})",
+    )
     return JsonResponse({"ok": True, "id": item.id})
 
 
@@ -880,11 +1030,222 @@ def api_market_intelligence(request):
     mandi = (request.GET.get("mandi") or "").strip()
     available_crops = sorted(
         set(MarketPriceRecord.objects.values_list("crop_name", flat=True))
+        | set(CropSubcategory.objects.filter(is_active=True).values_list("name", flat=True))
         | set(DEFAULT_CROP_BASELINES.keys())
     )
     forecast = predict_crop_price(crop, grade, mandi)
     forecast["available_crops"] = available_crops
     return JsonResponse(forecast)
+
+
+@require_GET
+def api_demand_forecast(request):
+    crop = (request.GET.get("crop") or "").strip()
+    return JsonResponse(get_demand_dashboard_data(crop))
+
+
+@require_GET
+def api_compare_grades(request):
+    crop = (request.GET.get("crop") or "").strip()
+    if not crop:
+        return JsonResponse({"error": "Provide ?crop=<name> to compare grades."}, status=400)
+    grades_summary = []
+    for code, label in CropListing.Grade.choices:
+        lots = CropListing.objects.filter(
+            status=CropListing.Status.OPEN,
+            crop_name__icontains=crop,
+            quality_grade=code,
+        )
+        agg = lots.aggregate(
+            lot_count=Count("id"),
+            avg_min=Avg("min_price"),
+            max_top=Max("current_highest_bid"),
+            total_qty=Sum("quantity"),
+        )
+        grades_summary.append(
+            {
+                "grade": code,
+                "label": label,
+                "open_lots": agg["lot_count"] or 0,
+                "total_quantity": float(agg["total_qty"] or 0.0),
+                "avg_reserve_price": round(float(agg["avg_min"] or 0.0), 2),
+                "highest_live_bid": round(float(agg["max_top"] or 0.0), 2),
+            }
+        )
+    return JsonResponse(
+        {
+            "crop_name": crop,
+            "disclaimer": "Quality grades (Grade A/B/C) are farmer-declared platform tiers for buyer comparison, not official AGMARK certification.",
+            "grades": grades_summary,
+        }
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def api_categories(request):
+    if CropCategory.objects.count() == 0:
+        ensure_crop_categories_seeded()
+
+    if request.method == "GET":
+        cats = CropCategory.objects.filter(is_active=True).prefetch_related("subcategories").order_by("display_order", "name")
+        payload = []
+        for c in cats:
+            subs = [
+                {
+                    "id": s.id,
+                    "name": s.name,
+                    "kannada_name": s.kannada_name,
+                    "category_id": c.id,
+                    "category_name": c.name,
+                }
+                for s in c.subcategories.filter(is_active=True).order_by("name")
+            ]
+            payload.append(
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "slug": c.slug,
+                    "display_order": c.display_order,
+                    "subcategories": subs,
+                }
+            )
+        return JsonResponse({"categories": payload})
+
+    user = get_request_user(request)
+    if not user or user.role != User.Role.ADMIN:
+        return JsonResponse({"error": "Admin access required."}, status=403)
+    data = _json_body(request)
+    name = (data.get("name") or "").strip()
+    if not name:
+        return JsonResponse({"error": "Category name is required."}, status=400)
+    if CropCategory.objects.filter(name__iexact=name).exists():
+        return JsonResponse({"error": f"Category '{name}' already exists."}, status=409)
+    cat = CropCategory.objects.create(
+        name=name,
+        slug=slugify(name)[:90] or f"cat-{CropCategory.objects.count()+1}",
+        display_order=int(data.get("display_order") or (CropCategory.objects.count() + 1)),
+    )
+    log_admin_action(user, "create_category", "CropCategory", cat.id, f"Added crop category '{cat.name}'")
+    return JsonResponse({"category": {"id": cat.id, "name": cat.name, "slug": cat.slug, "subcategories": []}}, status=201)
+
+
+@require_http_methods(["PATCH", "PUT", "DELETE"])
+@api_role_required(User.Role.ADMIN)
+def api_category_detail(request, cat_id: int):
+    cat = CropCategory.objects.filter(id=cat_id).first()
+    if not cat:
+        return JsonResponse({"error": "Category not found."}, status=404)
+    if request.method == "DELETE":
+        name = cat.name
+        cat.delete()
+        log_admin_action(request.api_user, "delete_category", "CropCategory", cat_id, f"Deleted category '{name}'")
+        return JsonResponse({"ok": True})
+
+    data = _json_body(request)
+    new_name = (data.get("name") or "").strip()
+    if new_name and new_name.lower() != cat.name.lower():
+        if CropCategory.objects.filter(name__iexact=new_name).exclude(id=cat.id).exists():
+            return JsonResponse({"error": f"Category '{new_name}' already exists."}, status=409)
+        old_name = cat.name
+        cat.name = new_name
+        cat.slug = slugify(new_name)[:90] or cat.slug
+        CropListing.objects.filter(category__iexact=old_name).update(category=new_name)
+    if "display_order" in data:
+        cat.display_order = int(data["display_order"])
+    if "is_active" in data:
+        cat.is_active = bool(data["is_active"])
+    cat.save()
+    log_admin_action(request.api_user, "update_category", "CropCategory", cat.id, f"Updated category '{cat.name}'")
+    return JsonResponse({"ok": True, "id": cat.id, "name": cat.name})
+
+
+@require_http_methods(["POST"])
+@api_role_required(User.Role.ADMIN)
+def api_subcategory_create(request, cat_id: int):
+    cat = CropCategory.objects.filter(id=cat_id).first()
+    if not cat:
+        return JsonResponse({"error": "Category not found."}, status=404)
+    data = _json_body(request)
+    name = (data.get("name") or "").strip()
+    kannada_name = (data.get("kannada_name") or "").strip()
+    if not name:
+        return JsonResponse({"error": "Crop name is required."}, status=400)
+    if CropSubcategory.objects.filter(name__iexact=name).exists():
+        return JsonResponse({"error": f"Crop '{name}' already exists."}, status=409)
+    sub = CropSubcategory.objects.create(category=cat, name=name, kannada_name=kannada_name)
+    log_admin_action(request.api_user, "create_subcategory", "CropSubcategory", sub.id, f"Added crop '{sub.name}' under '{cat.name}'")
+    return JsonResponse(
+        {"subcategory": {"id": sub.id, "name": sub.name, "kannada_name": sub.kannada_name, "category_id": cat.id}},
+        status=201,
+    )
+
+
+@require_http_methods(["PATCH", "PUT", "DELETE"])
+@api_role_required(User.Role.ADMIN)
+def api_subcategory_detail(request, sub_id: int):
+    sub = CropSubcategory.objects.filter(id=sub_id).first()
+    if not sub:
+        return JsonResponse({"error": "Subcategory not found."}, status=404)
+    if request.method == "DELETE":
+        name = sub.name
+        sub.delete()
+        log_admin_action(request.api_user, "delete_subcategory", "CropSubcategory", sub_id, f"Deleted crop '{name}'")
+        return JsonResponse({"ok": True})
+    data = _json_body(request)
+    new_name = (data.get("name") or "").strip()
+    if new_name and new_name.lower() != sub.name.lower():
+        if CropSubcategory.objects.filter(name__iexact=new_name).exclude(id=sub.id).exists():
+            return JsonResponse({"error": f"Crop '{new_name}' already exists."}, status=409)
+        sub.name = new_name
+    if "kannada_name" in data:
+        sub.kannada_name = (data.get("kannada_name") or "").strip()
+    sub.save()
+    log_admin_action(request.api_user, "update_subcategory", "CropSubcategory", sub.id, f"Updated crop '{sub.name}'")
+    return JsonResponse({"ok": True, "id": sub.id, "name": sub.name})
+
+
+@require_http_methods(["POST"])
+@api_role_required(User.Role.ADMIN)
+def api_admin_demo_data(request):
+    data = _json_body(request)
+    action = (data.get("action") or "load").strip().lower()
+    if action == "reset":
+        summary = reset_demo_dataset()
+        log_admin_action(
+            request.api_user,
+            "reset_demo_data",
+            "DemoDataset",
+            None,
+            f"Reset demo dataset ({summary['demo_farmers_total']} demo farmers, {summary['demo_listings_total']} demo listings)",
+        )
+    elif action == "load":
+        summary = load_demo_dataset()
+        log_admin_action(
+            request.api_user,
+            "load_demo_data",
+            "DemoDataset",
+            None,
+            f"Loaded demo dataset ({summary['demo_farmers_total']} demo farmers, {summary['demo_listings_total']} demo listings)",
+        )
+    else:
+        return JsonResponse({"error": "Action must be 'load' or 'reset'."}, status=400)
+    return JsonResponse({"ok": True, "action": action, "summary": summary})
+
+
+@require_http_methods(["POST"])
+@api_role_required(User.Role.ADMIN)
+def api_market_sync(request):
+    data = _json_body(request)
+    state = (data.get("state") or "Karnataka").strip()
+    summary = sync_market_prices(state_filter=state, include_demo_refresh=bool(data.get("include_demo_refresh", True)))
+    log_admin_action(
+        request.api_user,
+        "sync_market_prices",
+        "MarketPriceRecord",
+        None,
+        f"Market sync ({summary['live_api_status']}): +{summary['live_inserted']} live, +{summary['demo_records_added']} demo",
+    )
+    return JsonResponse(summary)
 
 
 @require_GET
@@ -922,6 +1283,7 @@ def api_admin_overview(request):
     txs = Transaction.objects.select_related("listing", "farmer", "buyer").order_by("-created_at")[:50]
     wallet_txs = WalletTransaction.objects.select_related("wallet__buyer").order_by("-created_at")[:40]
     withdrawals = FarmerWithdrawal.objects.select_related("farmer").order_by("-created_at")[:30]
+    audit_logs = AdminAuditLog.objects.select_related("admin_user").order_by("-created_at")[:30]
 
     gmv = (
         Transaction.objects.filter(verification_status=Transaction.VerificationStatus.VERIFIED)
@@ -963,6 +1325,18 @@ def api_admin_overview(request):
             "transactions": [serialize_transaction(t) for t in txs],
             "withdrawals": [serialize_withdrawal(w) for w in withdrawals],
             "recent_activities": activities[:15],
+            "audit_logs": [
+                {
+                    "id": a.id,
+                    "admin_name": (a.admin_user.full_name or a.admin_user.username) if a.admin_user else "System",
+                    "action": a.action,
+                    "target_type": a.target_type,
+                    "target_id": a.target_id,
+                    "summary": a.summary,
+                    "created_at": a.created_at.isoformat(),
+                }
+                for a in audit_logs
+            ],
             "wallet_transactions": [
                 {
                     "id": wt.id,
@@ -988,6 +1362,13 @@ def api_admin_toggle_user(request, user_id: int):
         return JsonResponse({"error": "User not found."}, status=404)
     target.is_suspended = not target.is_suspended
     target.save(update_fields=["is_suspended"])
+    log_admin_action(
+        request.api_user,
+        "suspend_user" if target.is_suspended else "activate_user",
+        "User",
+        target.id,
+        f"{'Suspended' if target.is_suspended else 'Activated'} {target.role} {target.full_name or target.username}",
+    )
     return JsonResponse({"user": _serialize_user(target)})
 
 

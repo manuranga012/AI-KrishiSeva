@@ -12,6 +12,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from PIL import Image, ImageDraw
 
+from core.demo_data import ensure_crop_categories_seeded, load_demo_dataset
 from core.models import (
     Bid,
     CropListing,
@@ -405,5 +406,8 @@ class Command(BaseCommand):
                         )
                     )
             MarketPriceRecord.objects.bulk_create(records)
+
+        ensure_crop_categories_seeded()
+        load_demo_dataset()
 
         self.stdout.write(self.style.SUCCESS("AgriConnect AI seed data loaded successfully!"))

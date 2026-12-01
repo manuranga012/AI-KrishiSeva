@@ -176,30 +176,60 @@ function initNotificationCenter(onNavigateTab = null) {
 }
 
 /* SVG Line Chart for Market Intelligence */
-function renderMarketChart(containerEl, series) {
+function renderMarketChart(containerEl, series, predictedPrice = null) {
   if (!containerEl) return;
   if (!series || series.length === 0) {
-    containerEl.innerHTML = "<p style='color:var(--muted)'>No historical data available.</p>";
+    containerEl.innerHTML = "<p style='color:var(--muted)'>No historical mandi data available for this crop.</p>";
     return;
   }
   const w = 640;
-  const h = 210;
-  const pad = 36;
+  const h = 230;
+  const pad = 38;
+  const hasForecast = predictedPrice !== null && predictedPrice !== undefined && Number(predictedPrice) > 0;
   const vals = series.map((s) => Number(s.modal_price));
-  const minV = Math.min(...vals) * 0.95;
-  const maxV = Math.max(...vals) * 1.05 || 100;
+  if (hasForecast) vals.push(Number(predictedPrice));
+  const minV = Math.min(...vals) * 0.94;
+  const maxV = Math.max(...vals) * 1.06 || 100;
   const range = maxV - minV || 1;
+  const totalSlots = series.length + (hasForecast ? 1 : 0);
 
   const pts = series.map((s, idx) => {
-    const x = pad + (idx / Math.max(1, series.length - 1)) * (w - pad * 2);
+    const x = pad + (idx / Math.max(1, totalSlots - 1)) * (w - pad * 2);
     const y = h - pad - ((Number(s.modal_price) - minV) / range) * (h - pad * 2);
-    return { x, y, label: s.date.slice(5), val: s.modal_price, mandi: s.mandi };
+    return {
+      x,
+      y,
+      label: s.date.slice(5),
+      val: s.modal_price,
+      minP: s.min_price,
+      maxP: s.max_price,
+      mandi: s.mandi,
+    };
   });
+
+  let forecastSvg = "";
+  if (hasForecast && pts.length) {
+    const fx = pad + ((totalSlots - 1) / Math.max(1, totalSlots - 1)) * (w - pad * 2);
+    const fy = h - pad - ((Number(predictedPrice) - minV) / range) * (h - pad * 2);
+    const lastPt = pts[pts.length - 1];
+    forecastSvg = `
+      <line x1="${lastPt.x.toFixed(1)}" y1="${lastPt.y.toFixed(1)}" x2="${fx.toFixed(1)}" y2="${fy.toFixed(1)}"
+            stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="6,4" />
+      <circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="5.5" fill="#fbbf24" stroke="#1c1917" stroke-width="1.5">
+        <title>ML Projection (Not Guaranteed): ₹${predictedPrice}</title>
+      </circle>
+      <text x="${fx.toFixed(1)}" y="${h - 12}" text-anchor="middle" font-size="10" fill="#fde68a" font-weight="700">ML Est.</text>
+    `;
+  }
 
   const polyline = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const area = `${pts[0].x},${h - pad} ${polyline} ${pts[pts.length - 1].x},${h - pad}`;
 
   containerEl.innerHTML = `
+    <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#4ade80;margin-right:4px;"></span>Seeded / Historical Modal Price</span>
+      ${hasForecast ? `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#fbbf24;margin-right:4px;"></span>ML Forecast Estimate (Not Guaranteed)</span>` : ""}
+    </div>
     <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;">
       <defs>
         <linearGradient id="agriGrad" x1="0" x2="0" y1="0" y2="1">
@@ -213,13 +243,14 @@ function renderMarketChart(containerEl, series) {
       ${pts
         .map(
           (p) => `
-        <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#4ade80" stroke="#052e16" stroke-width="1.5">
-          <title>${p.label} (${escapeHtml(p.mandi)}): ₹${p.val}</title>
+        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#4ade80" stroke="#052e16" stroke-width="1.5">
+          <title>${p.label} (${escapeHtml(p.mandi)}): Modal ₹${p.val}${p.minP ? ` (Min ₹${p.minP} - Max ₹${p.maxP})` : ""}</title>
         </circle>
-        <text x="${p.x}" y="${h - 12}" text-anchor="middle" font-size="10" fill="#cbd5e1">${p.label}</text>
+        <text x="${p.x.toFixed(1)}" y="${h - 12}" text-anchor="middle" font-size="10" fill="#cbd5e1">${p.label}</text>
       `
         )
         .join("")}
+      ${forecastSvg}
       <text x="${pad}" y="16" font-size="11" fill="#86efac" font-weight="700">Max: ₹${Math.round(maxV)}</text>
       <text x="${pad + 110}" y="16" font-size="11" fill="#cbd5e1">Min: ₹${Math.round(minV)}</text>
     </svg>
@@ -277,9 +308,9 @@ function renderDemandRecommendations(containerEl, data, onSelectCrop = null) {
         </div>
         <div class="table-wrap" style="margin-top:12px;">
           <table>
-            <thead><tr><th>Horizon</th><th>Projected Price</th><th>Projected Demand</th></tr></thead>
+            <thead><tr><th>Horizon</th><th>Projected Price</th><th>Interval (Low–High)</th></tr></thead>
             <tbody>
-              ${outlook.map((o) => `<tr><td>${escapeHtml(o.horizon)}</td><td><strong>${formatINR(o.projected_modal_price)}</strong></td><td>${o.projected_demand_tonnes} T</td></tr>`).join("")}
+              ${outlook.length ? outlook.map((o) => `<tr><td>${escapeHtml(o.horizon)}</td><td><strong>${formatINR(o.projected_modal_price)}</strong></td><td>${o.low ? `${formatINR(o.low)} – ${formatINR(o.high)}` : "—"}</td></tr>`).join("") : "<tr><td colspan='3' style='color:var(--muted);'>Insufficient historical records for horizon table.</td></tr>"}
             </tbody>
           </table>
         </div>
@@ -311,6 +342,81 @@ function renderDemandRecommendations(containerEl, data, onSelectCrop = null) {
       btn.addEventListener("click", () => onSelectCrop(btn.getAttribute("data-rec-crop")));
     });
   }
+}
+
+function renderDemandForecastDashboard(containerEl, payload) {
+  if (!containerEl || !payload) return;
+  const sel = payload.selected_crop || {};
+  const series = sel.demand_history_series || [];
+  const crops = payload.crop_wise_demand || [];
+  const high = payload.high_demand_crops || [];
+  const low = payload.low_demand_crops || [];
+  const locs = payload.location_trends || [];
+
+  const maxDem = Math.max(1, ...series.map((s) => Number(s.estimated_demand_index_qtl || 0)));
+  const barsHtml = series.length
+    ? series.map((s) => {
+        const pct = Math.max(10, Math.round((Number(s.estimated_demand_index_qtl || 0) / maxDem) * 100));
+        return `
+          <div style="flex:1; min-width:24px; display:flex; flex-direction:column; align-items:center; gap:4px;">
+            <div title="${escapeHtml(s.date)}: Est. Demand ${s.estimated_demand_index_qtl} qtl (Arrivals ${s.arrival_tonnes}T)"
+                 style="width:100%; height:${Math.round(pct * 1.1)}px; background:linear-gradient(180deg,#fbbf24,#d97706); border-radius:4px 4px 0 0;"></div>
+            <span style="font-size:0.68rem; color:var(--muted);">${escapeHtml(s.date.slice(5))}</span>
+          </div>`;
+      }).join("")
+    : "<p style='color:var(--muted);'>No historical arrival/demand points recorded for this crop yet.</p>";
+
+  containerEl.innerHTML = `
+    <div class="card" style="margin-top:16px; border-color:rgba(251,191,36,0.38);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div>
+          <span class="pill pill-amber">INDEPENDENT DEMAND FORECASTING MODULE</span>
+          <h3 style="margin:6px 0 2px;">Buyer Demand &amp; Supply-Balance Dashboard — ${escapeHtml(sel.crop_name || "")}</h3>
+          <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(sel.methodology_note || "")} Forecast Period: <strong>${escapeHtml(payload.forecast_period || "")}</strong></div>
+        </div>
+        <span class="pill ${sel.demand_score >= 70 ? "pill-green" : "pill-amber"}">${escapeHtml(sel.demand_level || "")} (${sel.demand_score || 0}/100)</span>
+      </div>
+
+      <div class="grid grid-4" style="margin-top:12px;">
+        <div class="kpi-card"><div class="kpi-label">Expected 7-Day Demand</div><div class="kpi-value" style="font-size:1.3rem;">${sel.expected_7d_demand_quintals || 0} qtl</div></div>
+        <div class="kpi-card"><div class="kpi-label">Expected 30-Day Demand</div><div class="kpi-value" style="font-size:1.3rem;">${sel.expected_30d_demand_quintals || 0} qtl</div></div>
+        <div class="kpi-card"><div class="kpi-label">Buyer Activity / Searches</div><div class="kpi-value" style="font-size:1.25rem;">${sel.total_bids || 0} bids • ${sel.search_interest_hits || 0} hits</div></div>
+        <div class="kpi-card"><div class="kpi-label">Supply-Demand Balance</div><div class="kpi-value" style="font-size:0.95rem;">${escapeHtml(sel.supply_demand_imbalance || "")}</div></div>
+      </div>
+
+      <div class="grid grid-2" style="margin-top:14px; align-items:start;">
+        <div class="card" style="box-shadow:none;">
+          <h4 style="margin-top:0;">Historical Arrival &amp; Demand Trend (${escapeHtml(sel.crop_name || "")})</h4>
+          <div style="display:flex; align-items:flex-end; gap:6px; height:140px; padding-top:14px; border-bottom:1px solid var(--border);">${barsHtml}</div>
+          <div style="margin-top:12px; display:flex; gap:14px; flex-wrap:wrap; font-size:0.82rem;">
+            <div><strong style="color:#86efac;">High-Demand Crops:</strong> ${high.map((c) => `${escapeHtml(c.crop_name)} (${c.demand_score})`).join(", ") || "—"}</div>
+            <div><strong style="color:#fde68a;">Lower-Demand Crops:</strong> ${low.slice(0, 4).map((c) => `${escapeHtml(c.crop_name)} (${c.demand_score})`).join(", ") || "—"}</div>
+          </div>
+        </div>
+        <div class="card" style="box-shadow:none;">
+          <h4 style="margin-top:0;">Demand Trends by Location &amp; Crop</h4>
+          <div class="table-wrap" style="max-height:220px; overflow:auto;">
+            <table>
+              <thead><tr><th>Crop</th><th>Level</th><th>Score</th><th>7d Est.</th><th>Balance</th></tr></thead>
+              <tbody>
+                ${crops.slice(0, 8).map((c) => `
+                  <tr>
+                    <td><strong>${escapeHtml(c.crop_name)}</strong></td>
+                    <td><span class="pill ${c.demand_score >= 70 ? "pill-green" : "pill-amber"}">${escapeHtml(c.demand_level)}</span></td>
+                    <td>${c.demand_score}/100</td>
+                    <td>${c.expected_7d_demand_quintals} qtl</td>
+                    <td style="font-size:0.78rem;">${escapeHtml(c.supply_demand_imbalance)}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+          <div style="margin-top:10px; font-size:0.78rem; color:var(--muted);">
+            <strong>Top Active Locations:</strong> ${locs.slice(0, 5).map((l) => `${escapeHtml(l.location)} (${l.total_bids} bids)`).join(" • ") || "—"}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function stopVoicePlayback() {
@@ -409,7 +515,57 @@ function initAIAssistantWidget(prefix, languages, onAction = null) {
         method: "POST",
         body: { message: msgText, language: lang, action: actionHint },
       });
-      appendMsg(data.reply, "bot");
+
+      const wrap = document.createElement("div");
+      wrap.className = "chat-msg bot";
+      wrap.style.maxWidth = "95%";
+
+      let html = `<div style="white-space:pre-line;">${escapeHtml(data.reply)}</div>`;
+
+      if (data.service_notice) {
+        html += `<div style="font-size:0.78rem; color:#fde68a; margin-top:6px;">${escapeHtml(data.service_notice)}</div>`;
+      }
+
+      if (Array.isArray(data.price_comparison) && data.price_comparison.length) {
+        const cards = data.price_comparison.map((m, i) => `
+          <div style="border:1px solid ${i === 0 ? "var(--emerald)" : "var(--border)"}; border-radius:8px; padding:8px 10px; background:rgba(8,22,14,0.65); min-width:160px; flex:1 1 160px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+              <strong style="font-size:0.86rem;">${escapeHtml(m.mandi_name)}</strong>
+              ${i === 0 ? `<span class="pill pill-green" style="font-size:0.68rem;">Top Rate</span>` : ""}
+            </div>
+            <div style="font-size:1.02rem; font-weight:800; color:#86efac; margin:4px 0;">${formatINR(m.modal_price)}/qtl</div>
+            <div style="font-size:0.74rem; color:var(--muted);">Min ${formatINR(m.min_price)} • Max ${formatINR(m.max_price)}<br>Date: ${escapeHtml(m.price_date)} • ${m.is_demo ? "Demo" : "Live"}</div>
+          </div>`).join("");
+        html += `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">${cards}</div>`;
+      }
+
+      if (data.forecast_card) {
+        const fc = data.forecast_card;
+        html += `
+          <div style="border:1px solid rgba(251,191,36,0.45); border-radius:8px; padding:8px 10px; margin-top:10px; background:rgba(30,24,10,0.45); font-size:0.82rem;">
+            <strong>ML Forecast (${escapeHtml(fc.horizon)}):</strong> ${escapeHtml(fc.trend)} • Est. <strong>${formatINR(fc.predicted_price)}/qtl</strong>
+            (Range ${formatINR(fc.low)} – ${formatINR(fc.high)}) • Validation Accuracy: <strong>${fc.confidence_pct ? `${fc.confidence_pct}%` : "N/A"}</strong>
+          </div>`;
+      }
+
+      const chartId = `aiChatChart-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const hasChart = Array.isArray(data.historical_series) && data.historical_series.length > 0 && ((data.price_comparison && data.price_comparison.length) || data.forecast_card);
+      if (hasChart) {
+        html += `<div id="${chartId}" style="margin-top:10px;"></div>`;
+      }
+
+      if (data.data_source && ((data.price_comparison && data.price_comparison.length) || data.forecast_card)) {
+        const upd = data.last_updated ? new Date(data.last_updated).toLocaleString() : "";
+        html += `<div style="font-size:0.72rem; color:var(--muted); margin-top:8px;">Source: ${escapeHtml(data.data_source)}${upd ? ` • Updated: ${escapeHtml(upd)}` : ""}</div>`;
+      }
+
+      wrap.innerHTML = html;
+      chatLog.appendChild(wrap);
+      if (hasChart) {
+        renderMarketChart(document.getElementById(chartId), data.historical_series, data.forecast_card ? data.forecast_card.predicted_price : null);
+      }
+      chatLog.scrollTop = chatLog.scrollHeight;
+
       if (!silent) {
         speakText(data.reply, data.language?.speech_code);
       }

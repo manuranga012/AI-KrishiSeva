@@ -27,7 +27,12 @@ urlpatterns = [
     path("api/auth/logout/", views_api.api_logout, name="api_logout"),
     path("api/auth/me/", views_api.api_me, name="api_me"),
     # Marketplace & Live Bidding APIs
+    path("api/categories/", views_api.api_categories, name="api_categories"),
+    path("api/categories/<int:cat_id>/", views_api.api_category_detail, name="api_category_detail"),
+    path("api/categories/<int:cat_id>/subcategories/", views_api.api_subcategory_create, name="api_subcategory_create"),
+    path("api/subcategories/<int:sub_id>/", views_api.api_subcategory_detail, name="api_subcategory_detail"),
     path("api/listings/", views_api.api_listings, name="api_listings"),
+    path("api/listings/compare-grades/", views_api.api_compare_grades, name="api_compare_grades"),
     path("api/listings/<int:listing_id>/", views_api.api_listing_detail, name="api_listing_detail"),
     path("api/listings/<int:listing_id>/bid/", views_api.api_place_bid, name="api_place_bid"),
     path("api/bids/<int:bid_id>/accept/", views_api.api_accept_bid, name="api_accept_bid"),
@@ -52,10 +57,13 @@ urlpatterns = [
     path("api/equipment/orders/", views_api.api_equipment_orders, name="api_equipment_orders"),
     # Market Intelligence & AI Multilingual Voice APIs
     path("api/market/intelligence/", views_api.api_market_intelligence, name="api_market_intelligence"),
+    path("api/market/demand/", views_api.api_demand_forecast, name="api_demand_forecast"),
+    path("api/market/sync/", views_api.api_market_sync, name="api_market_sync"),
     path("api/ai/languages/", views_api.api_ai_languages, name="api_ai_languages"),
     path("api/ai/chat/", views_api.api_ai_chat, name="api_ai_chat"),
     # Admin Oversight APIs
     path("api/admin/overview/", views_api.api_admin_overview, name="api_admin_overview"),
+    path("api/admin/demo-data/", views_api.api_admin_demo_data, name="api_admin_demo_data"),
     path("api/admin/users/<int:user_id>/toggle-status/", views_api.api_admin_toggle_user, name="api_admin_toggle_user"),
     # Automated Transaction Reports API (CSV & JSON)
     path("api/reports/transactions/", views_api.api_transaction_reports, name="api_transaction_reports"),

@@ -1,99 +1,353 @@
 """
-AI-KrishiSeva Agent: Voice-first agricultural advisor for farmers with limited
-digital literacy. Understands English, Hindi, and Kannada crop/market commands,
-parses spoken crop listings into structured form fields, reads dashboard summaries
-aloud, and guides users step-by-step across 22 scheduled Indian languages.
+AI-KrishiSeva Agent: Multilingual Voice & Market Intelligence Assistant.
+
+Understands Kannada, English, Hindi, and mixed Kannada-English questions,
+extracting:
+- Crop name (across all 62 crops, Kannada names, synonyms, transliterations)
+- Market / APMC names (single or two-market comparison, Karnataka towns & mandis)
+- Date or forecast period (today, next_week, next_month)
+- Intent (market_price, market_compare, highest_price_market, price_forecast,
+  demand_forecast, voice_list, dashboard_summary, profitability_nav, etc.)
+
+Always queries stored MarketPriceRecord and Demand Forecaster instead of
+inventing prices. When data is unavailable, returns the explicit missing-data response.
 """
 
 import json
+import logging
 import os
 import re
 import urllib.request
 from decimal import Decimal
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from django.db.models import Sum
 
-from core.models import CropListing, FarmerWithdrawal, Transaction, User
+from ai_ml.demand_forecaster import compute_crop_demand
+from core.models import CropListing, CropSubcategory, FarmerWithdrawal, Transaction, User
 
 from .languages import get_language_meta, get_template
-from .ml_predictor import DEFAULT_CROP_BASELINES, predict_crop_price
+from .ml_predictor import DEFAULT_CROP_BASELINES, compare_crop_markets, predict_crop_price
 
+logger = logging.getLogger(__name__)
+
+# Kannada, Hindi, English, and transliterated crop synonyms
 CROP_ALIASES: Dict[str, str] = {
-    "tomato": "Tomato",
-    "tamatar": "Tomato",
-    "टमाटर": "Tomato",
-    "ಟೊಮೆಟೊ": "Tomato",
-    "onion": "Onion",
-    "pyaz": "Onion",
-    "pyaaz": "Onion",
-    "प्याज": "Onion",
-    "ಈರುಳ್ಳಿ": "Onion",
-    "potato": "Potato",
-    "aloo": "Potato",
-    "आलू": "Potato",
-    "ಆಲೂಗಡ್ಡೆ": "Potato",
+    # Plantation Crops
+    "copra": "Copra",
+    "ಕೊಬ್ಬರಿ": "Copra",
+    "ಕೊಪ್ಪರಿ": "Copra",
+    "kobbari": "Copra",
+    "koppari": "Copra",
+    "dry coconut": "Copra",
+    "coconut": "Coconut",
+    "ತೆಂಗಿನಕಾಯಿ": "Coconut",
+    "ತೆಂಗು": "Coconut",
+    "thenginakayi": "Coconut",
+    "thengu": "Coconut",
+    "nariyal": "Coconut",
+    "arecanut": "Arecanut",
+    "areca": "Arecanut",
+    "supari": "Arecanut",
+    "ಅಡಿಕೆ": "Arecanut",
+    "adike": "Arecanut",
+    "coffee": "Coffee",
+    "ಕಾಫಿ": "Coffee",
+    "cocoa": "Cocoa",
+    "ಕೋಕೋ": "Cocoa",
+    # Cereals & Millets
+    "ragi": "Ragi",
+    "finger millet": "Ragi",
+    "ರಾಗಿ": "Ragi",
     "wheat": "Wheat",
     "gehu": "Wheat",
     "gehun": "Wheat",
     "गेहूं": "Wheat",
     "ಗೋಧಿ": "Wheat",
-    "rice": "Paddy (Rice)",
-    "paddy": "Paddy (Rice)",
-    "dhan": "Paddy (Rice)",
-    "chawal": "Paddy (Rice)",
-    "धान": "Paddy (Rice)",
-    "चावल": "Paddy (Rice)",
-    "ಭತ್ತ": "Paddy (Rice)",
-    "ಅಕ್ಕಿ": "Paddy (Rice)",
+    "godhi": "Wheat",
+    "rice": "Rice",
+    "paddy": "Rice",
+    "dhan": "Rice",
+    "chawal": "Rice",
+    "धान": "Rice",
+    "चावल": "Rice",
+    "ಭತ್ತ": "Rice",
+    "ಅಕ್ಕಿ": "Rice",
+    "bhatta": "Rice",
+    "akki": "Rice",
     "maize": "Maize",
     "corn": "Maize",
     "makka": "Maize",
     "मक्का": "Maize",
     "ಮೆಕ್ಕೆಜೋಳ": "Maize",
+    "mekkejola": "Maize",
+    "jowar": "Jowar",
+    "sorghum": "Jowar",
+    "ಜೋಳ": "Jowar",
+    "jola": "Jowar",
+    "bajra": "Bajra",
+    "ಸಜ್ಜೆ": "Bajra",
+    "foxtail millet": "Foxtail Millet",
+    "ನವಣೆ": "Foxtail Millet",
+    "little millet": "Little Millet",
+    "ಸಾಮೆ": "Little Millet",
+    "barley": "Barley",
+    "ಬಾರ್ಲಿ": "Barley",
+    # Vegetables
+    "tomato": "Tomato",
+    "tamatar": "Tomato",
+    "टमाटर": "Tomato",
+    "ಟೊಮೆಟೊ": "Tomato",
+    "ಟೊಮೇಟೊ": "Tomato",
+    "ಟೊಮ್ಯಾಟೊ": "Tomato",
+    "onion": "Onion",
+    "pyaz": "Onion",
+    "pyaaz": "Onion",
+    "प्याज": "Onion",
+    "ಈರುಳ್ಳಿ": "Onion",
+    "eerulli": "Onion",
+    "ullagaddi": "Onion",
+    "potato": "Potato",
+    "aloo": "Potato",
+    "आलू": "Potato",
+    "ಆಲೂಗಡ್ಡೆ": "Potato",
+    "alugadde": "Potato",
+    "beans": "Beans",
+    "ಹುರುಳಿಕಾಯಿ": "Beans",
+    "carrot": "Carrot",
+    "ಕ್ಯಾರೆಟ್": "Carrot",
+    "cabbage": "Cabbage",
+    "ಎಲೆಕೋಸು": "Cabbage",
+    "cauliflower": "Cauliflower",
+    "ಹೂಕೋಸು": "Cauliflower",
+    "brinjal": "Brinjal",
+    "ಬದನೆಕಾಯಿ": "Brinjal",
+    "green chilli": "Green Chilli",
+    "ಹಸಿರು ಮೆಣಸಿನಕಾಯಿ": "Green Chilli",
+    "capsicum": "Capsicum",
+    "cucumber": "Cucumber",
+    "ಸೌತೆಕಾಯಿ": "Cucumber",
+    "drumstick": "Drumstick",
+    "ನುಗ್ಗೆಕಾಯಿ": "Drumstick",
+    # Oil Seeds
+    "groundnut": "Groundnut",
+    "peanut": "Groundnut",
+    "moongfali": "Groundnut",
+    "ಶೇಂಗಾ": "Groundnut",
+    "ಕಡಲೆಕಾಯಿ": "Groundnut",
+    "shenga": "Groundnut",
+    "sunflower": "Sunflower",
+    "ಸೂರ್ಯಕಾಂತಿ": "Sunflower",
+    "sesame": "Sesame",
+    "ಎಳ್ಳು": "Sesame",
+    "mustard": "Mustard",
+    "ಸಾಸಿವೆ": "Mustard",
+    "soybean": "Soybean",
+    "soya": "Soybean",
+    "ಸೋಯಾಬೀನ್": "Soybean",
+    "castor": "Castor",
+    "ಹರಳು": "Castor",
+    "niger seeds": "Niger Seeds",
+    "safflower": "Safflower",
+    # Fruits
+    "mango": "Mango",
+    "ಮಾವಿನಹಣ್ಣು": "Mango",
+    "ಮಾವು": "Mango",
+    "mavu": "Mango",
+    "banana": "Banana",
+    "ಬಾಳೆಹಣ್ಣು": "Banana",
+    "ಬಾಳೆ": "Banana",
+    "papaya": "Papaya",
+    "ಪಪ್ಪಾಯಿ": "Papaya",
+    "pomegranate": "Pomegranate",
+    "ದಾಳಿಂಬೆ": "Pomegranate",
+    "grapes": "Grapes",
+    "ದ್ರಾಕ್ಷಿ": "Grapes",
+    "orange": "Orange",
+    "ಕಿತ್ತಳೆ": "Orange",
+    "sapota": "Sapota",
+    "chikoo": "Sapota",
+    "guava": "Guava",
+    "watermelon": "Watermelon",
+    "jackfruit": "Jackfruit",
+    # Honey
+    "raw honey": "Raw Honey",
+    "forest honey": "Forest Honey",
+    "floral honey": "Floral Honey",
+    "multifloral honey": "Multifloral Honey",
+    "honey": "Raw Honey",
+    "ಜೇನುತುಪ್ಪ": "Raw Honey",
+    "ಜೇನು": "Raw Honey",
+    "jenu": "Raw Honey",
+    # Spices
     "turmeric": "Turmeric",
     "haldi": "Turmeric",
     "हल्दी": "Turmeric",
     "ಅರಿಶಿನ": "Turmeric",
-    "soybean": "Soybean",
-    "soya": "Soybean",
-    "groundnut": "Groundnut",
-    "moongfali": "Groundnut",
-    "chilli": "Chilli",
-    "mirchi": "Chilli",
+    "arishina": "Turmeric",
+    "ginger": "Ginger",
+    "ಶುಂಠಿ": "Ginger",
+    "black pepper": "Black Pepper",
+    "ಕಾಳುಮೆಣಸು": "Black Pepper",
+    "pepper": "Pepper",
+    "ಮೆಣಸು": "Pepper",
+    "cardamom": "Cardamom",
+    "ಏಲಕ್ಕಿ": "Cardamom",
+    "coriander": "Coriander",
+    "ಕೊತ್ತಂಬರಿ": "Coriander",
+    "cumin": "Cumin",
+    "ಜೀರಿಗೆ": "Cumin",
+    "cloves": "Cloves",
+    "cinnamon": "Cinnamon",
+    "dry chilli": "Dry Chilli",
+    "chilli": "Dry Chilli",
+    "mirchi": "Dry Chilli",
+    "ಒಣ ಮೆಣಸಿನಕಾಯಿ": "Dry Chilli",
+    # Pulses
+    "red gram": "Red Gram",
+    "toor": "Red Gram",
+    "tur": "Red Gram",
+    "ತೊಗರಿ": "Red Gram",
+    "togari": "Red Gram",
+    "green gram": "Green Gram",
+    "moong": "Green Gram",
+    "ಹೆಸರು": "Green Gram",
+    "black gram": "Black Gram",
+    "urad": "Black Gram",
+    "ಉದ್ದು": "Black Gram",
+    "bengal gram": "Bengal Gram",
+    "chana": "Bengal Gram",
+    "ಕಡಲೆ": "Bengal Gram",
+    "horse gram": "Horse Gram",
+    "ಹುರುಳಿ": "Horse Gram",
+    "cowpea": "Cowpea",
+    "ಅಲಸಂದೆ": "Cowpea",
+}
+
+MARKET_ALIASES: Dict[str, str] = {
+    "arsikere": "Arsikere",
+    "arasikere": "Arsikere",
+    "ಅರಸೀಕೆರೆ": "Arsikere",
+    "ಅರಸಿಕೆರೆ": "Arsikere",
+    "tiptur": "Tiptur",
+    "ತಿಪಟೂರು": "Tiptur",
+    "ತಿಪಟೂರಿನಲ್ಲಿ": "Tiptur",
+    "ತಿಪಟುರು": "Tiptur",
+    "hassan": "Hassan",
+    "ಹಾಸನ": "Hassan",
+    "shivamogga": "Shivamogga",
+    "shimoga": "Shivamogga",
+    "ಶಿವಮೊಗ್ಗ": "Shivamogga",
+    "tumakuru": "Tumakuru",
+    "tumkur": "Tumakuru",
+    "ತುಮಕೂರು": "Tumakuru",
+    "chikkamagaluru": "Chikkamagaluru",
+    "chikmagalur": "Chikkamagaluru",
+    "ಚಿಕ್ಕಮಗಳೂರು": "Chikkamagaluru",
+    "davanagere": "Davanagere",
+    "davangere": "Davanagere",
+    "ದಾವಣಗೆರೆ": "Davanagere",
+    "chitradurga": "Chitradurga",
+    "ಚಿತ್ರದುರ್ಗ": "Chitradurga",
+    "mandya": "Mandya",
+    "ಮಂಡ್ಯ": "Mandya",
+    "mysuru": "Mysuru",
+    "mysore": "Mysuru",
+    "ಮೈಸೂರು": "Mysuru",
+    "ramanagara": "Ramanagara",
+    "ರಾಮನಗರ": "Ramanagara",
+    "kolar": "Kolar",
+    "ಕೋಲಾರ": "Kolar",
+    "bengaluru": "Bengaluru",
+    "bangalore": "Bengaluru",
+    "ಬೆಂಗಳೂರು": "Bengaluru",
+    "hubballi": "Hubballi",
+    "ಹುಬ್ಬಳ್ಳಿ": "Hubballi",
+    "nashik": "Nashik",
+    "ನಾಸಿಕ್": "Nashik",
+    "indore": "Indore",
+    "erode": "Erode",
 }
 
 CROP_CATEGORIES: Dict[str, str] = {
-    "Tomato": "Vegetables",
-    "Onion": "Vegetables",
-    "Potato": "Vegetables",
-    "Wheat": "Grains",
-    "Paddy (Rice)": "Grains",
-    "Maize": "Grains",
-    "Turmeric": "Spices",
-    "Chilli": "Spices",
-    "Soybean": "Oilseeds",
-    "Groundnut": "Oilseeds",
+    "Tomato": "VEGETABLES",
+    "Onion": "VEGETABLES",
+    "Potato": "VEGETABLES",
+    "Wheat": "CEREALS & MILLETS",
+    "Rice": "CEREALS & MILLETS",
+    "Ragi": "CEREALS & MILLETS",
+    "Maize": "CEREALS & MILLETS",
+    "Copra": "PLANTATION CROPS",
+    "Coconut": "PLANTATION CROPS",
+    "Arecanut": "PLANTATION CROPS",
+    "Turmeric": "SPICES",
+    "Groundnut": "OIL SEEDS",
+    "Soybean": "OIL SEEDS",
+    "Mango": "FRUITS",
+    "Raw Honey": "HONEY",
+    "Red Gram": "PULSES",
 }
 
 
+def _contains_kannada(text: str) -> bool:
+    return any("\u0c80" <= ch <= "\u0cff" for ch in (text or ""))
+
+
 def _detect_crop(text: str) -> Optional[str]:
-    lower = text.lower()
-    for alias, canonical in CROP_ALIASES.items():
+    lower = (text or "").lower()
+    # Sort longer aliases first so 'black pepper' wins over 'pepper'
+    for alias in sorted(CROP_ALIASES.keys(), key=len, reverse=True):
         if alias in lower:
-            return canonical
+            return CROP_ALIASES[alias]
+    for sub in CropSubcategory.objects.all():
+        if sub.name.lower() in lower or (sub.kannada_name and sub.kannada_name in text):
+            return sub.name
     for crop in DEFAULT_CROP_BASELINES.keys():
         if crop.lower() in lower:
             return crop
     return None
 
 
+def _detect_markets(text: str) -> List[str]:
+    lower = (text or "").lower()
+    found: List[Tuple[int, str]] = []
+    seen = set()
+    for alias in sorted(MARKET_ALIASES.keys(), key=len, reverse=True):
+        pos = lower.find(alias)
+        if pos != -1:
+            canonical = MARKET_ALIASES[alias]
+            if canonical not in seen:
+                seen.add(canonical)
+                found.append((pos, canonical))
+    # Also match unknown market words like "<Place> market" / "<Place> ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ" cleanly
+    if not found:
+        ignore_words = {
+            "which", "best", "highest", "this", "crop", "price", "other", "next", "what",
+            "ಯಾವ", "ಈ", "ಇತರೆ", "ಮುಂದಿನ", "ಇತ್ತೀಚಿನ",
+        }
+        for match in re.finditer(
+            r"([a-zA-Z]{3,24}|[\u0c80-\u0cff]{3,24})\s+(?:market|mandi|apmc|ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ|ಮಾರುಕಟ್ಟೆಯ|ಮಾರುಕಟ್ಟೆ|ಮಂಡಿಯಲ್ಲಿ|ಮಂಡಿ)",
+            text or "",
+            re.I,
+        ):
+            token = match.group(1).strip()
+            if token.lower() not in ignore_words:
+                found.append((match.start(), token.title() if token.isascii() else token))
+                break
+    found.sort(key=lambda x: x[0])
+    return [name for _, name in found[:2]]
+
+
+def _detect_horizon(text: str) -> str:
+    lower = (text or "").lower()
+    if any(w in lower for w in ("next month", "30 day", "ಮುಂದಿನ ತಿಂಗಳು", "ತಿಂಗಳು", "अगले महीने")):
+        return "next_month"
+    if any(w in lower for w in ("next week", "7 day", "ಮುಂದಿನ ವಾರ", "ಮುಂದಿನ ದಿನ", "ಏರಿಕೆ", "ಹೇಗಿರಬಹುದು", "अगले हफ्ते")):
+        return "next_week"
+    return "today"
+
+
 def parse_voice_listing(text: str) -> Optional[Dict[str, Any]]:
-    """
-    Extracts structured crop listing fields from natural spoken text, e.g.:
-    - 'Sell 10 quintal tomato for 22000'
-    - 'ನನ್ನ ಬಳಿ 10 ಕ್ವಿಂಟಾಲ್ ಟೊಮೆಟೊ ಇದೆ, ಮಾರಾಟಕ್ಕೆ ಪಟ್ಟಿ ಮಾಡಿ.' (missing price -> asks user)
-    """
     crop = _detect_crop(text)
     if not crop:
         return None
@@ -122,11 +376,15 @@ def parse_voice_listing(text: str) -> Optional[Dict[str, Any]]:
         missing_fields.append("min_price")
 
     forecast = predict_crop_price(crop, grade)
-    suggested_total = round(forecast["predicted_modal_price"] * (quantity or 10.0), 0)
+    ref_rate = forecast["predicted_modal_price"] or DEFAULT_CROP_BASELINES.get(crop, 2200.0)
+    suggested_total = round(ref_rate * (quantity or 10.0), 0)
+
+    sub = CropSubcategory.objects.select_related("category").filter(name__iexact=crop).first()
+    category_name = sub.category.name if sub else CROP_CATEGORIES.get(crop, "VEGETABLES")
 
     return {
         "crop_name": crop,
-        "category": CROP_CATEGORIES.get(crop, "Vegetables"),
+        "category": category_name,
         "quantity": quantity,
         "unit": unit,
         "quality_grade": grade,
@@ -139,14 +397,18 @@ def parse_voice_listing(text: str) -> Optional[Dict[str, Any]]:
 def _detect_intent(text: str, action_hint: str = "") -> str:
     if action_hint:
         return action_hint
-    lower = text.lower()
+    lower = (text or "").lower()
+    crop = _detect_crop(text)
+    markets = _detect_markets(text)
+    horizon = _detect_horizon(text)
+
     if any(w in lower for w in ("profit", "expense", "transport", "commission", "calculator", "मुनाफा", "खर्च", "ಲಾಭ", "ಖರ್ಚು")):
         return "profitability_nav"
     if any(w in lower for w in ("buyer", "who bid", "highest buyer", "खरीदार", "ಖರೀದಿದಾರ")):
         return "buyer_check"
     if any(w in lower for w in ("transaction", "deal status", "order status", "लेनदेन", "ವಹಿವಾಟು")):
         return "transaction_status"
-    if any(w in lower for w in ("summary", "status", "dashboard", "my account", "सारांश", "मेरा खाता", "ವಿವರ", "ಸಾರಾಂಶ")):
+    if any(w in lower for w in ("summary", "dashboard", "my account", "सारांश", "मेरा खाता", "ವಿವರ", "ಸಾರಾಂಶ")):
         return "dashboard_summary"
     if any(w in lower for w in ("login", "register", "sign in", "aadhaar", "otp", "लॉगिन", "आधार", "ಲಾಗಿನ್", "ಆಧಾರ್")):
         return "login_help"
@@ -158,6 +420,24 @@ def _detect_intent(text: str, action_hint: str = "") -> str:
         w in lower for w in ("sell", "list", "post", "add", "bech", "बेच", "सूची", "ಮಾರಾಟ", "ಪಟ್ಟಿ")
     ):
         return "voice_list"
+
+    # Market Comparison / Highest Price / Forecasting / Live Price queries
+    if (len(markets) >= 2 or "compare" in lower or "ಹೋಲಿಕೆ" in lower) and crop:
+        return "market_compare"
+    if any(w in lower for w in ("highest", "best market", "more price", "which market", "ಹೆಚ್ಚು ಬೆಲೆ", "ಯಾವ ಮಾರುಕಟ್ಟೆ", "अधिक भाव")) and crop:
+        return "highest_price_market"
+    if (
+        horizon in ("next_week", "next_month")
+        or any(w in lower for w in ("expected", "predict", "forecast", "rise", "increase", "ಏರಿಕೆ", "ಹೇಗಿರಬಹುದು", "ಮುನ್ಸೂಚನೆ"))
+    ) and crop:
+        if any(w in lower for w in ("demand", "ಬೇಡಿಕೆ", "मांग")):
+            return "demand_forecast"
+        return "price_forecast"
+    if any(w in lower for w in ("demand", "ಬೇಡಿಕೆ", "मांग")):
+        return "demand_forecast"
+    if crop and (markets or any(w in lower for w in ("price", "rate", "mandi", "market", "ಎಷ್ಟು", "ಬೆಲೆ", "ಮಾರುಕಟ್ಟೆ", "ಮಂಡಿ", "भाव", "मंडी"))):
+        return "market_price"
+
     if any(w in lower for w in ("bid", "offer", "accept", "reject", "बोली", "ಬಿಡ್", "स्वीकार", "ಒಪ್ಪಿ")):
         return "bid_advice"
     if any(w in lower for w in ("list", "sell", "post", "upload", "फसल", "सूची", "ಬೆಳೆ", "ಮಾರಾಟ")):
@@ -166,10 +446,6 @@ def _detect_intent(text: str, action_hint: str = "") -> str:
         return "payment_guide"
     if any(w in lower for w in ("point", "reward", "discount", "पॉइंट", "रिवॉर्ड", "ಪಾಯಿಂಟ್")):
         return "rewards_info"
-    if any(w in lower for w in ("demand", "recommend", "forecast", "hold", "when to sell", "मांग", "सलाह", "ಅನುಮಾನ", "ಬೇಡಿಕೆ", "ಶಿಫಾರಸು")):
-        return "demand_forecast"
-    if any(w in lower for w in ("price", "rate", "mandi", "predict", "market", "भाव", "मंडी", "ಬೆಲೆ", "ಮಂಡಿ")):
-        return "price_check"
     return "general"
 
 
@@ -202,18 +478,18 @@ def _farmer_earnings_snapshot(user: Optional[User]) -> Dict[str, float]:
     return {"available": float(available), "pending": float(pending)}
 
 
-def _call_gemini_if_configured(prompt: str, context_summary: str, lang_name: str) -> Optional[str]:
+def _call_gemini_if_configured(prompt: str, context_summary: str, lang_name: str) -> Tuple[Optional[str], Optional[str]]:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
-        return None
+        return None, None
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"gemini-2.0-flash:generateContent?key={api_key}"
     )
     system_prompt = (
-        f"You are AI-KrishiSeva, a friendly voice-first assistant for Indian farmers with limited digital literacy. "
-        f"Reply strictly in {lang_name}. Use simple, clear spoken words. Use only the verified live context below. "
-        f"Keep answers under 70 words.\n\nContext:\n{context_summary}"
+        f"You are AI-KrishiSeva, a friendly voice-first assistant for Indian farmers. "
+        f"Reply strictly in {lang_name}. Use only the exact verified prices & dates below without inventing numbers. "
+        f"Keep answers concise.\n\nContext:\n{context_summary}"
     )
     payload = json.dumps(
         {
@@ -233,10 +509,11 @@ def _call_gemini_if_configured(prompt: str, context_summary: str, lang_name: str
             if candidates:
                 parts = candidates[0].get("content", {}).get("parts", [])
                 if parts and parts[0].get("text"):
-                    return parts[0]["text"].strip()
-    except Exception:
-        return None
-    return None
+                    return parts[0]["text"].strip(), None
+        return None, "External Gemini service returned empty output; answered using local verified data engine."
+    except Exception as exc:
+        logger.warning("Gemini API request failed; using local verified data engine: %s", exc)
+        return None, "External Gemini AI service is currently unavailable; answered using local verified data engine."
 
 
 def generate_ai_reply(
@@ -245,9 +522,10 @@ def generate_ai_reply(
     language: str = "en",
     action_hint: str = "",
 ) -> Dict[str, Any]:
-    lang_meta = get_language_meta(language)
-    lang_code = lang_meta["code"]
     text = (message or "").strip()
+    effective_lang = "kn" if _contains_kannada(text) else (language or "en")
+    lang_meta = get_language_meta(effective_lang)
+    lang_code = lang_meta["code"]
 
     user_listing = None
     open_count = 0
@@ -261,14 +539,149 @@ def generate_ai_reply(
         user_listing = CropListing.objects.filter(status=CropListing.Status.OPEN).first()
 
     detected_crop = _detect_crop(text) if text else None
+    markets = _detect_markets(text) if text else []
+    horizon = _detect_horizon(text) if text else "today"
     crop = detected_crop or (user_listing.crop_name if user_listing else "Tomato")
-    forecast = predict_crop_price(crop, quality_grade="A")
+    primary_market = markets[0] if markets else ""
+    secondary_market = markets[1] if len(markets) >= 2 else ""
+
+    forecast = predict_crop_price(crop, quality_grade="A", mandi_name=primary_market)
+    comparison = compare_crop_markets(crop, target_market=primary_market, compare_market=secondary_market)
     intent = _detect_intent(text, action_hint=action_hint) if (text or action_hint) else "greeting"
     earnings = _farmer_earnings_snapshot(user)
     ui_action: Optional[Dict[str, Any]] = None
+    price_cards: List[Dict[str, Any]] = []
+    forecast_card: Optional[Dict[str, Any]] = None
+
+    missing_kn = "ಈ ಮಾರುಕಟ್ಟೆಯ ಇತ್ತೀಚಿನ ಬೆಲೆ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಪ್ರಯತ್ನಿಸಿ."
+    missing_en = "Latest price information for this market/crop is not available right now. Please try again later."
 
     if intent == "greeting":
         fallback_reply = get_template(lang_code, "greeting")
+    elif intent in ("market_price", "market_compare", "highest_price_market"):
+        req_m = comparison.get("requested_market")
+        cmp_m = comparison.get("compare_market")
+        hi_m = comparison.get("highest_market")
+
+        if not comparison["found"] or (primary_market and comparison.get("requested_market_missing")):
+            fallback_reply = missing_kn if lang_code == "kn" else missing_en
+        else:
+            price_cards = comparison["markets"][:4]
+            if intent == "market_compare":
+                rows_to_show = [m for m in (req_m, cmp_m) if m] or comparison["markets"][:3]
+                price_cards = rows_to_show
+                lines = [
+                    f"{m['mandi_name']} ({m['price_date']}): ₹{m['modal_price']:,.0f}/qtl (Min ₹{m['min_price']:,.0f} – Max ₹{m['max_price']:,.0f})"
+                    for m in rows_to_show
+                ]
+                diff_txt = ""
+                if len(rows_to_show) >= 2:
+                    sorted_two = sorted(rows_to_show, key=lambda x: x["modal_price"], reverse=True)
+                    diff = sorted_two[0]["modal_price"] - sorted_two[1]["modal_price"]
+                    diff_txt = (
+                        f" {sorted_two[0]['mandi_name']} ₹{diff:,.0f}/ಕಿಂಟಾಲ್ ಹೆಚ್ಚು ದರ ನೀಡುತ್ತಿದೆ."
+                        if lang_code == "kn"
+                        else f" {sorted_two[0]['mandi_name']} leads by ₹{diff:,.0f}/quintal."
+                    )
+                if lang_code == "kn":
+                    fallback_reply = (
+                        f"{comparison['crop_name']} ಮಾರುಕಟ್ಟೆ ಬೆಲೆ ಹೋಲಿಕೆ:\n• "
+                        + "\n• ".join(lines)
+                        + f"\nಅತ್ಯಧಿಕ ಬೆಲೆ: {hi_m['mandi_name']}.{diff_txt}"
+                    )
+                else:
+                    fallback_reply = (
+                        f"{comparison['crop_name']} market comparison ({rows_to_show[0]['unit']}):\n• "
+                        + "\n• ".join(lines)
+                        + f"\nHighest price market: {hi_m['mandi_name']} (₹{hi_m['modal_price']:,.0f}/qtl).{diff_txt}"
+                    )
+            elif intent == "highest_price_market":
+                top_lines = [f"{m['mandi_name']}: ₹{m['modal_price']:,.0f}/qtl ({m['price_date']})" for m in comparison["markets"][:3]]
+                if lang_code == "kn":
+                    fallback_reply = (
+                        f"{comparison['crop_name']} ಗೆ ಅತ್ಯಧಿಕ ಬೆಲೆ {hi_m['mandi_name']} ಮಾರುಕಟ್ಟೆಯಲ್ಲಿದೆ: "
+                        f"₹{hi_m['modal_price']:,.0f} ಪ್ರತಿ ಕ್ವಿಂಟಾಲ್ (ಕನಿಷ್ಠ ₹{hi_m['min_price']:,.0f}, ಗರಿಷ್ಠ ₹{hi_m['max_price']:,.0f}, ದಿನಾಂಕ: {hi_m['price_date']}).\n"
+                        f"ಹೋಲಿಕೆ: " + " | ".join(top_lines)
+                    )
+                else:
+                    fallback_reply = (
+                        f"Highest observed price for {comparison['crop_name']} is in {hi_m['mandi_name']} at "
+                        f"₹{hi_m['modal_price']:,.0f}/quintal (Min ₹{hi_m['min_price']:,.0f}, Max ₹{hi_m['max_price']:,.0f}, Report Date: {hi_m['price_date']}).\n"
+                        f"Comparison: " + " | ".join(top_lines)
+                    )
+            else:
+                focus = req_m or hi_m
+                others = [m for m in comparison["markets"] if m["mandi_name"] != focus["mandi_name"]][:2]
+                comp_str = " | ".join(f"{m['mandi_name']}: ₹{m['modal_price']:,.0f}" for m in [focus] + others)
+                if lang_code == "kn":
+                    fallback_reply = (
+                        f"{focus['mandi_name']} ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ {comparison['crop_name']} ಬೆಲೆ ₹{focus['modal_price']:,.0f} ಪ್ರತಿ ಕ್ವಿಂಟಾಲ್ "
+                        f"(ಕನಿಷ್ಠ ₹{focus['min_price']:,.0f}, ಗರಿಷ್ಠ ₹{focus['max_price']:,.0f}, ದಿನಾಂಕ: {focus['price_date']}).\n"
+                        f"ಹೋಲಿಕೆ: {comp_str}.\nಅತ್ಯಧಿಕ ಬೆಲೆ: {hi_m['mandi_name']}."
+                    )
+                else:
+                    fallback_reply = (
+                        f"Latest {comparison['crop_name']} rate in {focus['mandi_name']} ({focus['price_date']}): "
+                        f"₹{focus['modal_price']:,.0f}/quintal (Min ₹{focus['min_price']:,.0f}, Max ₹{focus['max_price']:,.0f}). "
+                        f"Comparison: {comp_str}. Highest price: {hi_m['mandi_name']}."
+                    )
+            ui_action = {"type": "navigate_tab", "tab": "tabIntel", "crop": comparison["crop_name"]}
+    elif intent in ("price_forecast", "price_check"):
+        price_cards = comparison.get("markets", [])[:3]
+        if not forecast["forecast_available"]:
+            fallback_reply = missing_kn if lang_code == "kn" else (
+                f"Historical records for {crop} ({primary_market or 'all markets'}) are insufficient ({forecast['observation_count']} records) to generate a reliable ML price forecast."
+            )
+        else:
+            target_pred = forecast["predicted_30d_modal_price"] if horizon == "next_month" else forecast["predicted_modal_price"]
+            period_label_kn = "ಮುಂದಿನ 30 ದಿನಗಳಲ್ಲಿ" if horizon == "next_month" else "ಮುಂದಿನ 7 ದಿನಗಳಲ್ಲಿ"
+            period_label_en = "next 30 days" if horizon == "next_month" else "next 7 days"
+            dir_kn = {"Rising": "ಏರಿಕೆಯಾಗುವ ಸಾಧ್ಯತೆ ಇದೆ", "Cooling": "ಸ್ವಲ್ಪ ಇಳಿಕೆಯಾಗುವ ಸಾಧ್ಯತೆ ಇದೆ", "Stable": "ಸ್ಥಿರವಾಗಿರುವ ಸಾಧ್ಯತೆ ಇದೆ"}.get(forecast["trend"], "ಸ್ಥಿರ")
+            forecast_card = {
+                "crop_name": forecast["crop_name"],
+                "market": primary_market or forecast["best_mandi"],
+                "current_observed_modal": forecast["current_observed_modal"],
+                "predicted_price": target_pred,
+                "low": forecast["predicted_min_price"],
+                "high": forecast["predicted_max_price"],
+                "trend": forecast["trend"],
+                "confidence_pct": forecast["confidence_pct"],
+                "latest_date": forecast["latest_observed_date"],
+                "factors": forecast["influencing_factors"],
+                "horizon": period_label_en,
+            }
+            if lang_code == "kn":
+                fallback_reply = (
+                    f"{primary_market or forecast['best_mandi']} ಭಾಗದಲ್ಲಿ {forecast['crop_name']} ಬೆಲೆ {period_label_kn} {dir_kn} "
+                    f"(ಖಚಿತವಲ್ಲದ ಅಂದಾಜು). ಪ್ರಸ್ತುತ ದಾಖಲಿತ ಬೆಲೆ: ₹{forecast['current_observed_modal']:,.0f}/ಕ್ವಿಂಟಾಲ್ ({forecast['latest_observed_date']}), "
+                    f"ಅಂದಾಜು ಶ್ರೇಣಿ: ₹{forecast['predicted_min_price']:,.0f} – ₹{forecast['predicted_max_price']:,.0f}/ಕ್ವಿಂಟಾಲ್. "
+                    f"ಮಾದರಿ ವಿಶ್ವಾಸಾರ್ಹತೆ: {forecast['confidence_pct'] or 'N/A'}%."
+                )
+            else:
+                fallback_reply = (
+                    f"{forecast['crop_name']} ({primary_market or forecast['best_mandi']}): Observed modal ₹{forecast['current_observed_modal']:,.0f}/qtl "
+                    f"({forecast['latest_observed_date']}). For the {period_label_en}, ML estimate indicates a {forecast['trend']} trend around "
+                    f"₹{target_pred:,.0f}/qtl (interval ₹{forecast['predicted_min_price']:,.0f}–₹{forecast['predicted_max_price']:,.0f}, "
+                    f"validation accuracy: {forecast['confidence_pct'] or 'N/A'}%). Analytical estimate only; prices are not guaranteed."
+                )
+            ui_action = {"type": "navigate_tab", "tab": "tabIntel", "crop": forecast["crop_name"]}
+    elif intent == "demand_forecast":
+        df = compute_crop_demand(crop, location_filter=primary_market)
+        if lang_code == "kn":
+            fallback_reply = (
+                f"{df['crop_name']} ಬೇಡಿಕೆ ವಿಶ್ಲೇಷಣೆ: {df['demand_level']} (ಅಂಕ {df['demand_score']}/100). "
+                f"ಮುಂದಿನ 7 ದಿನಗಳ ಅಂದಾಜು ಬೇಡಿಕೆ: {df['expected_7d_demand_quintals']} ಕ್ವಿಂಟಾಲ್ "
+                f"(ಸಕ್ರಿಯ ಬಿಡ್‌ಗಳು: {df['total_bids']}, ಪೂರ್ಣಗೊಂಡ ಆರ್ಡರ್‌ಗಳು: {df['completed_orders_count']}). "
+                f"ಸ್ಥಿತಿ: {df['supply_demand_imbalance']}."
+            )
+        else:
+            fallback_reply = (
+                f"Independent Demand Forecast for {df['crop_name']}: {df['demand_level']} ({df['demand_score']}/100). "
+                f"Expected 7-day demand: {df['expected_7d_demand_quintals']} quintals (30-day: {df['expected_30d_demand_quintals']} qtl) "
+                f"based on {df['total_bids']} platform bids, {df['completed_orders_count']} completed orders, and arrivals. "
+                f"Supply balance: {df['supply_demand_imbalance']}."
+            )
+        ui_action = {"type": "navigate_tab", "tab": "tabIntel", "crop": df["crop_name"]}
     elif intent == "dashboard_summary":
         name = (user.full_name or user.username) if user else "Farmer"
         pts = user.reward_points_balance if user else 0
@@ -308,22 +721,19 @@ def generate_ai_reply(
         ui_action = {"type": "navigate_tab", "tab": "tabProfit"}
         fallback_reply = (
             "Opening the AI Farmer Profitability Analyzer. Enter your mandi price, direct bid, "
-            "transportation, loading/unloading, and commission expenses to see your exact net profit comparison."
+            "transportation, loading/unloading, and commission expenses to see your net earnings comparison."
         )
     elif intent == "buyer_check":
         active_buyers = User.objects.filter(role=User.Role.BUYER, is_suspended=False).count()
         if user_listing and user_listing.bids.exists():
             top_bid = user_listing.bids.select_related("buyer").order_by("-amount").first()
             b_name = top_bid.buyer.business_name or top_bid.buyer.full_name
-            ref_total = round(forecast["current_avg_modal"] * float(user_listing.quantity), 0)
-            diff_note = "above" if float(top_bid.amount) >= ref_total else "below"
             fallback_reply = (
-                f"There are {active_buyers} verified buyers on the platform. On your {user_listing.crop_name} lot "
-                f"({user_listing.quantity} {user_listing.unit}), {b_name} offers the highest bid at INR {float(top_bid.amount):.0f}, "
-                f"which is {diff_note} the sample mandi reference total of INR {ref_total:.0f}. Remember to deduct transport/loading costs."
+                f"There are {active_buyers} verified buyers on the platform. On your {user_listing.crop_name} lot, "
+                f"{b_name} offers the highest bid at INR {float(top_bid.amount):.0f}."
             )
         else:
-            fallback_reply = f"There are {active_buyers} verified buyers currently active, and no bids have been placed on your selected lot yet."
+            fallback_reply = f"There are {active_buyers} verified buyers currently active, and no bids on your selected lot yet."
     elif intent == "transaction_status":
         tx_qs = Transaction.objects.select_related("listing")
         if user and user.role == User.Role.FARMER:
@@ -331,13 +741,11 @@ def generate_ai_reply(
         elif user and user.role == User.Role.BUYER:
             tx_qs = tx_qs.filter(buyer=user)
         latest_tx = tx_qs.order_by("-created_at").first()
-        if latest_tx:
-            fallback_reply = (
-                f"Latest deal {latest_tx.receipt_number} ({latest_tx.listing.crop_name}, INR {float(latest_tx.amount):.0f}) "
-                f"is currently '{latest_tx.get_verification_status_display()}'."
-            )
-        else:
-            fallback_reply = "No accepted crop trade transactions found yet."
+        fallback_reply = (
+            f"Latest deal {latest_tx.receipt_number} ({latest_tx.listing.crop_name}, INR {float(latest_tx.amount):.0f}) is '{latest_tx.get_verification_status_display()}'."
+            if latest_tx
+            else "No accepted crop trade transactions found yet."
+        )
         ui_action = {"type": "navigate_tab", "tab": "tabSales"}
     elif intent == "earnings_check":
         fallback_reply = get_template(lang_code, "earnings_summary").format(
@@ -351,30 +759,6 @@ def generate_ai_reply(
         ui_action = {"type": "navigate_tab", "tab": "tabEquipment"}
     elif intent == "login_help":
         fallback_reply = get_template(lang_code, "login_help")
-    elif intent == "demand_forecast":
-        df = forecast["demand_forecast"]
-        rec = forecast["recommendations"]
-        fallback_reply = get_template(lang_code, "demand_forecast_template").format(
-            crop=forecast["crop_name"],
-            demand_level=df["demand_level"],
-            score=df["demand_score"],
-            tonnes=df["forecasted_7d_demand_tonnes"],
-            action=rec["timing_action"],
-            best_mandi=forecast["best_mandi"],
-            best_price=forecast["best_mandi_price"],
-        )
-        ui_action = {"type": "navigate_tab", "tab": "tabIntel", "crop": forecast["crop_name"]}
-    elif intent == "price_check":
-        fallback_reply = get_template(lang_code, "price_template").format(
-            crop=forecast["crop_name"],
-            grade=forecast["quality_grade"],
-            avg=forecast["current_avg_modal"],
-            pred=forecast["predicted_modal_price"],
-            trend=forecast["trend"],
-            best_mandi=forecast["best_mandi"],
-            best_price=forecast["best_mandi_price"],
-        )
-        ui_action = {"type": "navigate_tab", "tab": "tabIntel", "crop": forecast["crop_name"]}
     elif intent == "bid_advice" and user_listing:
         highest = float(user_listing.current_highest_bid)
         min_p = float(user_listing.min_price)
@@ -408,38 +792,48 @@ def generate_ai_reply(
         pts = user.reward_points_balance if user else 100
         fallback_reply = get_template(lang_code, "rewards_info").format(points=pts)
     else:
-        fallback_reply = (
-            get_template(lang_code, "greeting")
-            + " "
-            + get_template(lang_code, "price_template").format(
-                crop=forecast["crop_name"],
-                grade=forecast["quality_grade"],
-                avg=forecast["current_avg_modal"],
-                pred=forecast["predicted_modal_price"],
-                trend=forecast["trend"],
-                best_mandi=forecast["best_mandi"],
-                best_price=forecast["best_mandi_price"],
-            )
-        )
+        fallback_reply = get_template(lang_code, "greeting")
 
-    context_summary = (
-        f"Crop: {forecast['crop_name']}, Avg Mandi Price: INR {forecast['current_avg_modal']}/qtl, "
-        f"ML Forecast: INR {forecast['predicted_modal_price']}/qtl ({forecast['trend']}), "
-        f"Best Mandi: {forecast['best_mandi']} (INR {forecast['best_mandi_price']}). "
-        f"Open Listings: {open_count}, Withdrawable Earnings: INR {earnings['available']}, "
-        f"Reward Points: {user.reward_points_balance if user else 0}."
-    )
-    # Keep structured voice_list & dashboard_summary deterministic so form-filling & figures stay 100% exact
+    # Never override deterministic DB market price/compare/forecast/voice answers with ungrounded LLM numbers
     llm_reply = None
-    if text and intent not in ("voice_list", "dashboard_summary", "earnings_check", "login_help"):
-        llm_reply = _call_gemini_if_configured(text, context_summary, lang_meta["name"])
+    service_notice = None
+    deterministic_intents = (
+        "voice_list",
+        "dashboard_summary",
+        "earnings_check",
+        "login_help",
+        "market_price",
+        "market_compare",
+        "highest_price_market",
+        "price_forecast",
+        "demand_forecast",
+    )
+    if text and intent not in deterministic_intents:
+        context_summary = (
+            f"Crop: {forecast['crop_name']}, Observed Avg: INR {forecast['current_avg_modal']}/qtl, "
+            f"Best Mandi: {forecast['best_mandi']} (INR {forecast['best_mandi_price']})."
+        )
+        llm_reply, service_notice = _call_gemini_if_configured(text, context_summary, lang_meta["name"])
 
     return {
         "reply": llm_reply or fallback_reply,
         "intent": intent,
         "ui_action": ui_action,
         "language": lang_meta,
-        "engine": "gemini-2.0-flash" if llm_reply else "AI-KrishiSeva Voice-First Indic Engine",
+        "engine": "gemini-2.0-flash" if llm_reply else "AI-KrishiSeva Verified Market & Voice Engine",
+        "service_notice": service_notice,
+        "entities": {
+            "crop_name": detected_crop,
+            "markets": markets,
+            "horizon": horizon,
+        },
+        "price_comparison": price_cards,
+        "forecast_card": forecast_card,
+        "historical_series": forecast.get("historical_series", []),
+        "forward_outlook": forecast.get("forward_outlook", []),
+        "data_source": forecast.get("data_source_type"),
+        "last_updated": forecast.get("last_updated"),
+        "is_demo_data": forecast.get("is_demo_data", True),
         "market_snapshot": {
             "crop_name": forecast["crop_name"],
             "predicted_modal_price": forecast["predicted_modal_price"],

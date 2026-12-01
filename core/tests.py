@@ -10,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from PIL import Image
 
-from core.models import CropListing, EquipmentItem, MarketPriceRecord, Notification, Transaction, User
+from core.models import AdminAuditLog, Bid, CropCategory, CropListing, CropSubcategory, EquipmentItem, MarketPriceRecord, Notification, Transaction, User
 from core.realtime import event_bus
 from core.services import award_points
 
@@ -263,6 +263,17 @@ class AgriConnectEndToEndTests(TestCase):
         self.assertEqual(topup_resp.json()["balance"], 10000.0)
 
         # 9. Market Intelligence ML (Price + Demand Forecasting + Recommendations) & Multilingual AI
+        for d_off in range(1, 7):
+            MarketPriceRecord.objects.create(
+                crop_name="Tomato",
+                variety=f"V{d_off}",
+                mandi_name="Shivamogga APMC",
+                state="Karnataka",
+                min_price=2100 + d_off * 15,
+                max_price=2500 + d_off * 15,
+                modal_price=2320 + d_off * 20,
+                price_date=f"2026-11-{15 + d_off:02d}",
+            )
         intel = farmer_c.get("/api/market/intelligence/?crop=Tomato&grade=A")
         self.assertEqual(intel.status_code, 200)
         intel_data = intel.json()
@@ -625,3 +636,519 @@ class AgriConnectEndToEndTests(TestCase):
         self.assertIsNone(intel_json["confidence_pct"])
         self.assertIn("Sample", intel_json["data_source_type"])
         self.assertIn("disclaimer", intel_json)
+
+    def test_single_bid_per_buyer_raise_and_integrity(self):
+        farmer_c = Client()
+        buyer_a_c = Client()
+        buyer_b_c = Client()
+        self._register_otp_user(farmer_c, "farmer", "9876544441", "234567890123", "BidTest Farmer")
+        self._register_otp_user(buyer_a_c, "buyer", "9845444441", "345678901234", "Buyer Alpha")
+        self._register_otp_user(buyer_b_c, "buyer", "9845444442", "456789012345", "Buyer Beta")
+
+        l_resp = farmer_c.post(
+            "/api/listings/",
+            data={
+                "crop_name": "Tomato",
+                "category": "Vegetables",
+                "quantity": "10",
+                "unit": "Quintal",
+                "quality_grade": "A",
+                "min_price": "18000",
+                "location": "Shivamogga",
+            },
+        )
+        self.assertEqual(l_resp.status_code, 201)
+        lid = l_resp.json()["listing"]["id"]
+
+        # 1-2. Buyer A places first bid -> 1 bid record created, bid_count = 1
+        r1 = buyer_a_c.post(
+            f"/api/listings/{lid}/bid/",
+            data={"amount": 20000, "quantity_requested": 8, "delivery_terms": "Pickup tomorrow", "note": "First"},
+            content_type="application/json",
+        )
+        self.assertEqual(r1.status_code, 201, r1.content)
+        self.assertFalse(r1.json()["updated"])
+        bid_a_id = r1.json()["bid"]["id"]
+        self.assertEqual(Bid.objects.filter(listing_id=lid).count(), 1)
+        self.assertEqual(r1.json()["listing"]["bid_count"], 1)
+        self.assertTrue(r1.json()["listing"]["has_active_bid"])
+        self.assertEqual(r1.json()["listing"]["my_bid_amount"], 20000.0)
+
+        # 3-5. Buyer A raises their own bid -> updates existing record, bid_count remains 1
+        r2 = buyer_a_c.post(
+            f"/api/listings/{lid}/bid/",
+            data={"amount": 22000, "quantity_requested": 10, "delivery_terms": "Immediate crane pickup", "note": "Raised"},
+            content_type="application/json",
+        )
+        self.assertEqual(r2.status_code, 200, r2.content)
+        self.assertTrue(r2.json()["updated"])
+        self.assertEqual(r2.json()["bid"]["id"], bid_a_id)
+        self.assertEqual(r2.json()["bid"]["amount"], 22000.0)
+        self.assertEqual(r2.json()["bid"]["quantity_requested"], 10.0)
+        self.assertEqual(r2.json()["bid"]["delivery_terms"], "Immediate crane pickup")
+        self.assertEqual(Bid.objects.filter(listing_id=lid).count(), 1)
+        self.assertEqual(r2.json()["listing"]["bid_count"], 1)
+
+        # Equal or lower bid from Buyer A must be rejected
+        eq_reject = buyer_a_c.post(f"/api/listings/{lid}/bid/", data={"amount": 22000}, content_type="application/json")
+        self.assertEqual(eq_reject.status_code, 400)
+        low_reject = buyer_a_c.post(f"/api/listings/{lid}/bid/", data={"amount": 21000}, content_type="application/json")
+        self.assertEqual(low_reject.status_code, 400)
+        huge_reject = buyer_a_c.post(
+            f"/api/listings/{lid}/bid/", data={"amount": "600000000000000000000"}, content_type="application/json"
+        )
+        self.assertEqual(huge_reject.status_code, 400)
+
+        # 6-7 & 11. Buyer B places bid -> bid_count becomes 2 and Buyer A's record stays intact as outbid
+        r_b = buyer_b_c.post(
+            f"/api/listings/{lid}/bid/",
+            data={"amount": 25000, "quantity_requested": 10, "delivery_terms": "APMC yard"},
+            content_type="application/json",
+        )
+        self.assertEqual(r_b.status_code, 201)
+        self.assertNotEqual(r_b.json()["bid"]["id"], bid_a_id)
+        self.assertEqual(Bid.objects.filter(listing_id=lid).count(), 2)
+        self.assertEqual(r_b.json()["listing"]["bid_count"], 2)
+
+        # Check Buyer A's record remained Buyer A's and is now 'outbid' with 22000
+        bid_a = Bid.objects.get(id=bid_a_id)
+        self.assertEqual(bid_a.buyer.mobile, "9845444441")
+        self.assertEqual(bid_a.status, Bid.Status.OUTBID)
+        self.assertEqual(float(bid_a.amount), 22000.0)
+
+        # 8-9. Buyer A tries lower bid than highest (25000) -> rejected 400
+        bad_raise = buyer_a_c.post(f"/api/listings/{lid}/bid/", data={"amount": 24000}, content_type="application/json")
+        self.assertEqual(bad_raise.status_code, 400)
+
+        # Buyer A raises again above Buyer B -> updates existing bid_a_id, still total 2 bids
+        r3 = buyer_a_c.post(f"/api/listings/{lid}/bid/", data={"amount": 27000}, content_type="application/json")
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(r3.json()["bid"]["id"], bid_a_id)
+        self.assertEqual(Bid.objects.filter(listing_id=lid).count(), 2)
+
+        # 10. Bid history shows unique latest entries (2 entries: 27000 Buyer A, 25000 Buyer B)
+        det = buyer_a_c.get(f"/api/listings/{lid}/")
+        self.assertEqual(det.status_code, 200)
+        det_json = det.json()
+        self.assertEqual(det_json["listing"]["bid_count"], 2)
+        self.assertEqual(len(det_json["bids"]), 2)
+        self.assertEqual(det_json["bids"][0]["amount"], 27000.0)
+        self.assertEqual(det_json["bids"][1]["amount"], 25000.0)
+
+        # 12. Farmer accepts winning bid -> transaction created and new bids rejected without corrupting tx
+        acc = farmer_c.post(f"/api/bids/{bid_a_id}/accept/")
+        self.assertEqual(acc.status_code, 200)
+        tx_id = acc.json()["transaction"]["id"]
+        closed_bid = buyer_b_c.post(f"/api/listings/{lid}/bid/", data={"amount": 29000}, content_type="application/json")
+        self.assertEqual(closed_bid.status_code, 400)
+        self.assertEqual(Transaction.objects.get(id=tx_id).amount, 27000)
+
+    def test_buyer_marketplace_search_and_combined_filters(self):
+        farmer1_c = Client()
+        farmer2_c = Client()
+        buyer_c = Client()
+        # Note: farmer2 profile location is 'Arasikere, Hassan' while listing location is 'APMC Yard'
+        self._register_otp_user(farmer1_c, "farmer", "9876555551", "234567890123", "Malnad Grower")
+        User.objects.filter(mobile="9876555551", role=User.Role.FARMER).update(location="Malnad Hub")
+        self._register_otp_user(farmer2_c, "farmer", "9876555552", "345678901234", "Hassan Grower")
+        User.objects.filter(mobile="9876555552", role=User.Role.FARMER).update(location="Arasikere, Hassan")
+        self._register_otp_user(buyer_c, "buyer", "9845555551", "456789012345", "Search Buyer")
+
+        l1 = farmer1_c.post(
+            "/api/listings/",
+            data={
+                "crop_name": "Tomato",
+                "category": "Vegetables",
+                "quantity": "10",
+                "unit": "Quintal",
+                "quality_grade": "A",
+                "min_price": "20000",
+                "location": "Shivamogga District",
+            },
+        ).json()["listing"]["id"]
+        l2 = farmer1_c.post(
+            "/api/listings/",
+            data={
+                "crop_name": "Onion",
+                "category": "Vegetables",
+                "quantity": "8",
+                "unit": "Quintal",
+                "quality_grade": "B",
+                "min_price": "15000",
+                "location": "Davanagere",
+            },
+        ).json()["listing"]["id"]
+        l3 = farmer2_c.post(
+            "/api/listings/",
+            data={
+                "crop_name": "Paddy Rice",
+                "category": "Grains",
+                "quantity": "20",
+                "unit": "Quintal",
+                "quality_grade": "A",
+                "min_price": "38000",
+                "location": "APMC Yard",
+            },
+        ).json()["listing"]["id"]
+        # Closed listing should never show in open search
+        l4_closed = farmer1_c.post(
+            "/api/listings/",
+            data={
+                "crop_name": "Tomato Closed",
+                "category": "Vegetables",
+                "quantity": "5",
+                "unit": "Quintal",
+                "quality_grade": "A",
+                "min_price": "9000",
+                "location": "Shivamogga",
+            },
+        ).json()["listing"]["id"]
+        CropListing.objects.filter(id=l4_closed).update(status=CropListing.Status.COMPLETED)
+
+        def ids_for(query):
+            r = buyer_c.get(f"/api/listings/{query}")
+            self.assertEqual(r.status_code, 200)
+            return [x["id"] for x in r.json()["listings"]]
+
+        # 1-3. Exact, partial, lower & uppercase crop searches
+        self.assertEqual(ids_for("?status=open&q=Tomato"), [l1])
+        self.assertEqual(ids_for("?status=open&q=Tom"), [l1])
+        self.assertEqual(ids_for("?status=open&q=tomato"), [l1])
+        self.assertEqual(ids_for("?status=open&q=TOMATO"), [l1])
+
+        # 4. Partial location & farmer profile location searches
+        self.assertEqual(ids_for("?status=open&q=Shiva"), [l1])
+        self.assertEqual(ids_for("?status=open&q=Arasikere"), [l3])
+
+        # 5-7. Category, grade, and combined filters
+        self.assertEqual(set(ids_for("?status=open&category=Vegetables")), {l1, l2})
+        self.assertEqual(set(ids_for("?status=open&grade=A")), {l1, l3})
+        self.assertEqual(ids_for("?status=open&q=Tom&category=Vegetables&grade=A"), [l1])
+        self.assertEqual(ids_for("?status=open&q=Tom&category=Vegetables&grade=B"), [])
+
+        # 8. Nonexistent crop returns empty; default open search excludes closed listings
+        self.assertEqual(ids_for("?status=open&q=NonExistentCropXYZ"), [])
+        self.assertNotIn(l4_closed, ids_for("?q=Tomato"))
+
+        # 9. Clearing filters returns all 3 open listings
+        self.assertEqual(set(ids_for("?status=open&q=&category=&grade=")), {l1, l2, l3})
+
+        # 10. Sorting & Pagination
+        low_sort = ids_for("?status=open&sort=lowest_price")
+        self.assertEqual(low_sort, [l2, l1, l3])
+        name_sort = ids_for("?status=open&sort=crop_name")
+        self.assertEqual(name_sort, [l2, l3, l1])  # Onion, Paddy Rice, Tomato
+        p1 = buyer_c.get("/api/listings/?status=open&sort=crop_name&page=1&page_size=2").json()
+        self.assertEqual(len(p1["listings"]), 2)
+        self.assertEqual(p1["pagination"]["total"], 3)
+        self.assertEqual(p1["pagination"]["total_pages"], 2)
+        self.assertTrue(p1["pagination"]["has_next"])
+        p2 = buyer_c.get("/api/listings/?status=open&sort=crop_name&page=2&page_size=2").json()
+        self.assertEqual(len(p2["listings"]), 1)
+        self.assertFalse(p2["pagination"]["has_next"])
+
+    def test_utr_duplication_payment_permissions_wallet_and_audit_logs(self):
+        farmer_c = Client()
+        buyer_c = Client()
+        other_buyer_c = Client()
+        admin_c = Client()
+        self._register_otp_user(farmer_c, "farmer", "9876566661", "234567890123", "Pay Farmer")
+        self._register_otp_user(buyer_c, "buyer", "9845666661", "345678901234", "Pay Buyer")
+        self._register_otp_user(other_buyer_c, "buyer", "9845666662", "456789012345", "Other Buyer")
+        admin_c.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+
+        # Create 2 deals
+        tx_ids = []
+        for crop in ("Tomato", "Onion"):
+            lid = farmer_c.post(
+                "/api/listings/",
+                data={
+                    "crop_name": crop,
+                    "category": "Vegetables",
+                    "quantity": "5",
+                    "unit": "Quintal",
+                    "quality_grade": "A",
+                    "min_price": "5000",
+                    "location": "Mysuru",
+                },
+            ).json()["listing"]["id"]
+            bid_id = buyer_c.post(f"/api/listings/{lid}/bid/", data={"amount": 6000}, content_type="application/json").json()["bid"]["id"]
+            tx_id = farmer_c.post(f"/api/bids/{bid_id}/accept/").json()["transaction"]["id"]
+            tx_ids.append(tx_id)
+
+        # Wallet topup integrity: invalid amount rejected, duplicate ref rejected, valid topup works
+        self.assertEqual(buyer_c.post("/api/wallet/topup/", data={"amount": -100}, content_type="application/json").status_code, 400)
+        ok_topup = buyer_c.post(
+            "/api/wallet/topup/",
+            data={"amount": 7000, "gateway_ref": "SIM-UNIQUE-101"},
+            content_type="application/json",
+        )
+        self.assertEqual(ok_topup.status_code, 201)
+        dup_topup = buyer_c.post(
+            "/api/wallet/topup/",
+            data={"amount": 1000, "gateway_ref": "SIM-UNIQUE-101"},
+            content_type="application/json",
+        )
+        self.assertEqual(dup_topup.status_code, 400)
+
+        # Fake non-image screenshot rejected 400
+        fake_file = SimpleUploadedFile("bad.txt", b"not-an-image", content_type="text/plain")
+        bad_img = buyer_c.post(
+            f"/api/transactions/{tx_ids[0]}/submit-proof/",
+            data={"utr_number": "UTRUNIQUE0001", "payment_method": "wallet", "payment_screenshot": fake_file},
+        )
+        self.assertEqual(bad_img.status_code, 400)
+        self.assertEqual(buyer_c.get("/api/wallet/").json()["balance"], 7000.0)
+
+        # Unrelated buyer cannot submit proof for tx_ids[0]
+        self.assertEqual(
+            other_buyer_c.post(
+                f"/api/transactions/{tx_ids[0]}/submit-proof/",
+                data={"utr_number": "UTRUNIQUE0001", "payment_method": "upi", "payment_screenshot": _make_test_image()},
+            ).status_code,
+            403,
+        )
+
+        # Valid wallet payment proof submission debits wallet once
+        ok_proof = buyer_c.post(
+            f"/api/transactions/{tx_ids[0]}/submit-proof/",
+            data={"utr_number": "UTRUNIQUE0001", "payment_method": "wallet", "payment_screenshot": _make_test_image("w.png")},
+        )
+        self.assertEqual(ok_proof.status_code, 200)
+        self.assertEqual(buyer_c.get("/api/wallet/").json()["balance"], 1000.0)
+
+        # Re-submitting while proof_submitted is rejected 400 (prevents double wallet debit)
+        re_sub = buyer_c.post(
+            f"/api/transactions/{tx_ids[0]}/submit-proof/",
+            data={"utr_number": "UTRUNIQUE0001", "payment_method": "wallet", "payment_screenshot": _make_test_image("w2.png")},
+        )
+        self.assertEqual(re_sub.status_code, 400)
+        self.assertEqual(buyer_c.get("/api/wallet/").json()["balance"], 1000.0)
+
+        # Reusing same UTR on second transaction fails 400
+        dup_utr = buyer_c.post(
+            f"/api/transactions/{tx_ids[1]}/submit-proof/",
+            data={"utr_number": "UTRUNIQUE0001", "payment_method": "upi", "payment_screenshot": _make_test_image("u2.png")},
+        )
+        self.assertEqual(dup_utr.status_code, 400)
+
+        # Farmer & buyer cannot verify payments (403); Admin verifies and logs audit trail
+        self.assertEqual(
+            farmer_c.post(f"/api/transactions/{tx_ids[0]}/verify/", data={"decision": "verify"}, content_type="application/json").status_code,
+            403,
+        )
+        self.assertEqual(
+            buyer_c.post(f"/api/transactions/{tx_ids[0]}/verify/", data={"decision": "verify"}, content_type="application/json").status_code,
+            403,
+        )
+        self.assertEqual(
+            admin_c.post(f"/api/transactions/{tx_ids[0]}/verify/", data={"decision": "verify", "notes": "UTR checked"}, content_type="application/json").status_code,
+            200,
+        )
+        # Double verification rejected 400; AdminAuditLog captured
+        self.assertEqual(
+            admin_c.post(f"/api/transactions/{tx_ids[0]}/verify/", data={"decision": "verify"}, content_type="application/json").status_code,
+            400,
+        )
+        self.assertTrue(AdminAuditLog.objects.filter(action="verify_payment", target_id=tx_ids[0]).exists())
+        ov = admin_c.get("/api/admin/overview/")
+        self.assertEqual(ov.status_code, 200)
+        self.assertGreaterEqual(len(ov.json()["audit_logs"]), 1)
+
+        # Negative reward points debit rejected
+        buyer_user = User.objects.get(mobile="9845666661", role=User.Role.BUYER)
+        with self.assertRaises(ValueError):
+            award_points(buyer_user, -999999, "Over-redeem test", "NEG-TEST-1")
+
+    def test_crop_categories_admin_crud_grades_and_demo_reset(self):
+        farmer_c = Client()
+        buyer_c = Client()
+        admin_c = Client()
+        self._register_otp_user(farmer_c, "farmer", "9876577771", "234567890123", "Real Farmer One")
+        self._register_otp_user(buyer_c, "buyer", "9845777771", "345678901234", "Real Buyer One")
+        admin_c.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+
+        # 1. Dynamic categories endpoint seeds all 8 requested categories & 62 crops
+        cats_resp = farmer_c.get("/api/categories/")
+        self.assertEqual(cats_resp.status_code, 200)
+        cats = cats_resp.json()["categories"]
+        self.assertEqual(len(cats), 8)
+        total_crops = sum(len(c["subcategories"]) for c in cats)
+        self.assertEqual(total_crops, 64)
+
+        # 2. Admin adds, prevents duplicate, edits, and deletes custom category & subcategory
+        add_cat = admin_c.post("/api/categories/", data={"name": "FLOWERS"}, content_type="application/json")
+        self.assertEqual(add_cat.status_code, 201)
+        new_cat_id = add_cat.json()["category"]["id"]
+        dup_cat = admin_c.post("/api/categories/", data={"name": "flowers"}, content_type="application/json")
+        self.assertEqual(dup_cat.status_code, 409)
+
+        add_sub = admin_c.post(
+            f"/api/categories/{new_cat_id}/subcategories/",
+            data={"name": "Jasmine", "kannada_name": "ಮಲ್ಲಿಗೆ"},
+            content_type="application/json",
+        )
+        self.assertEqual(add_sub.status_code, 201)
+        sub_id = add_sub.json()["subcategory"]["id"]
+        dup_sub = admin_c.post(
+            f"/api/categories/{new_cat_id}/subcategories/",
+            data={"name": "jasmine"},
+            content_type="application/json",
+        )
+        self.assertEqual(dup_sub.status_code, 409)
+
+        self.assertEqual(
+            admin_c.patch(f"/api/categories/{new_cat_id}/", data={"name": "FLORICULTURE"}, content_type="application/json").status_code,
+            200,
+        )
+        self.assertEqual(admin_c.delete(f"/api/subcategories/{sub_id}/").status_code, 200)
+        self.assertEqual(admin_c.delete(f"/api/categories/{new_cat_id}/").status_code, 200)
+
+        # 3. Create real farmer listing & real transaction (must remain untouched across demo resets)
+        real_lid = farmer_c.post(
+            "/api/listings/",
+            data={
+                "crop_name": "Copra",
+                "category": "PLANTATION CROPS",
+                "quantity": "5",
+                "unit": "Quintal",
+                "quality_grade": "A",
+                "min_price": "45000",
+                "location": "Arsikere",
+            },
+        ).json()["listing"]["id"]
+        real_bid = buyer_c.post(f"/api/listings/{real_lid}/bid/", data={"amount": 46000}, content_type="application/json").json()["bid"]["id"]
+        real_tx = farmer_c.post(f"/api/bids/{real_bid}/accept/").json()["transaction"]["id"]
+
+        # 4. Load demo dataset -> 16 fictional demo farmers across Karnataka, all 8 categories, Grades A/B/C
+        demo_load = admin_c.post("/api/admin/demo-data/", data={"action": "load"}, content_type="application/json")
+        self.assertEqual(demo_load.status_code, 200)
+        summary = demo_load.json()["summary"]
+        self.assertEqual(summary["demo_farmers_total"], 16)
+        self.assertGreaterEqual(summary["demo_listings_total"], 24)
+        self.assertEqual(Transaction.objects.count(), 1)  # Zero fake demo financial transactions
+
+        # Buyer compares Tomato across Grades A, B, and C
+        cmp_grades = buyer_c.get("/api/listings/compare-grades/?crop=Tomato")
+        self.assertEqual(cmp_grades.status_code, 200)
+        grades_data = {g["grade"]: g for g in cmp_grades.json()["grades"]}
+        self.assertGreaterEqual(grades_data["A"]["open_lots"], 1)
+        self.assertGreaterEqual(grades_data["B"]["open_lots"], 1)
+        self.assertGreaterEqual(grades_data["C"]["open_lots"], 1)
+        self.assertIn("not official AGMARK", cmp_grades.json()["disclaimer"])
+
+        # Marketplace category filter works across all categories (e.g., HONEY)
+        honey_lots = buyer_c.get("/api/listings/?status=open&category=HONEY").json()["listings"]
+        self.assertGreaterEqual(len(honey_lots), 2)
+        self.assertTrue(all(x["is_demo"] for x in honey_lots))
+
+        # 5. Reset demo dataset -> real transaction & real farmer preserved untouched
+        demo_reset = admin_c.post("/api/admin/demo-data/", data={"action": "reset"}, content_type="application/json")
+        self.assertEqual(demo_reset.status_code, 200)
+        self.assertEqual(demo_reset.json()["summary"]["demo_farmers_total"], 16)
+        self.assertTrue(Transaction.objects.filter(id=real_tx).exists())
+        self.assertTrue(User.objects.filter(mobile="9876577771", is_demo=False).exists())
+
+    def test_kannada_english_market_ai_price_and_demand_forecasting(self):
+        admin_c = Client()
+        buyer_c = Client()
+        admin_c.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+        self._register_otp_user(buyer_c, "buyer", "9845888881", "345678901234", "Demand Buyer")
+
+        # 1. Sync market price histories cleanly and verify no duplicate daily records on repeat sync
+        sync1 = admin_c.post("/api/market/sync/", data={"state": "Karnataka"}, content_type="application/json")
+        self.assertEqual(sync1.status_code, 200)
+        count1 = MarketPriceRecord.objects.count()
+        self.assertGreater(count1, 100)
+        sync2 = admin_c.post("/api/market/sync/", data={"state": "Karnataka"}, content_type="application/json")
+        self.assertEqual(sync2.status_code, 200)
+        self.assertEqual(MarketPriceRecord.objects.count(), count1)
+
+        # 2. Kannada market price query: Arsikere Copra -> real DB prices + comparison + Tiptur highest
+        kn_ars = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "ಅರಸೀಕೆರೆ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿ ಬೆಲೆ ಎಷ್ಟು?", "language": "kn"},
+            content_type="application/json",
+        ).json()
+        self.assertIn("Arsikere", kn_ars["reply"])
+        self.assertIn("Tiptur", kn_ars["reply"])
+        self.assertGreaterEqual(len(kn_ars["price_comparison"]), 2)
+        self.assertEqual(kn_ars["price_comparison"][0]["mandi_name"], "Tiptur APMC")
+
+        # 3. Kannada highest-price market query
+        kn_hi = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "ಯಾವ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿಗೆ ಹೆಚ್ಚು ಬೆಲೆ ಇದೆ?", "language": "kn"},
+            content_type="application/json",
+        ).json()
+        self.assertEqual(kn_hi["intent"], "highest_price_market")
+        self.assertIn("Tiptur", kn_hi["reply"])
+
+        # 4. Kannada next-week price forecast query (Copra has >= 12 historical records)
+        kn_fc = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "ಮುಂದಿನ ವಾರ ಕೊಬ್ಬರಿ ಬೆಲೆ ಏರಿಕೆಯಾಗುತ್ತದೆಯೇ?", "language": "kn"},
+            content_type="application/json",
+        ).json()
+        self.assertEqual(kn_fc["intent"], "price_forecast")
+        self.assertIsNotNone(kn_fc["forecast_card"])
+        self.assertIn("ಖಚಿತವಲ್ಲದ ಅಂದಾಜು", kn_fc["reply"])
+
+        # 5. English comparison & Ragi next-week forecast
+        en_cmp = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "Compare copra prices in Arsikere and Tiptur.", "language": "en"},
+            content_type="application/json",
+        ).json()
+        self.assertEqual(en_cmp["intent"], "market_compare")
+        self.assertEqual(len(en_cmp["price_comparison"]), 2)
+
+        en_ragi = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "What is the expected Ragi price next week?", "language": "en"},
+            content_type="application/json",
+        ).json()
+        self.assertEqual(en_ragi["intent"], "price_forecast")
+        self.assertIn("Ragi", en_ragi["reply"])
+
+        # 6. Missing market data -> must return exact Kannada unavailable response without inventing price
+        kn_missing = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "Bidar ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿ ಬೆಲೆ ಎಷ್ಟು?", "language": "kn"},
+            content_type="application/json",
+        ).json()
+        self.assertEqual(
+            kn_missing["reply"],
+            "ಈ ಮಾರುಕಟ್ಟೆಯ ಇತ್ತೀಚಿನ ಬೆಲೆ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಪ್ರಯತ್ನಿಸಿ.",
+        )
+
+        # 7. Price intelligence validation metrics vs insufficient data check
+        copra_intel = buyer_c.get("/api/market/intelligence/?crop=Copra&grade=A").json()
+        self.assertTrue(copra_intel["forecast_available"])
+        self.assertTrue(copra_intel["model_validation"]["validation_performed"])
+        self.assertEqual(len(copra_intel["model_validation"]["metrics"]), 3)
+        self.assertGreater(copra_intel["predicted_30d_modal_price"], 0)
+
+        cardamom_intel = buyer_c.get("/api/market/intelligence/?crop=Cardamom&grade=A").json()
+        self.assertFalse(cardamom_intel["forecast_available"])
+        self.assertIsNone(cardamom_intel["confidence_pct"])
+
+        # 8. Buyer search tracking + Independent Demand Forecasting endpoint
+        buyer_c.get("/api/listings/?status=open&q=Copra")
+        demand_res = buyer_c.get("/api/market/demand/?crop=Copra").json()
+        self.assertIn("selected_crop", demand_res)
+        self.assertGreaterEqual(demand_res["selected_crop"]["search_interest_hits"], 1)
+        self.assertGreaterEqual(len(demand_res["crop_wise_demand"]), 1)
+        self.assertIn("methodology_note", demand_res["selected_crop"])
