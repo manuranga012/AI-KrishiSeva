@@ -110,9 +110,11 @@ function initNotificationCenter(onNavigateTab = null) {
         badge.textContent = data.unread_count || 0;
         badge.style.display = data.unread_count > 0 ? "inline-flex" : "none";
       }
+      const _i = window.KrishiI18n || null;
+      const isKn = _i && _i.getSiteLang() === "kn";
       const items = data.notifications || [];
       if (!items.length) {
-        listEl.innerHTML = "<p style='color:var(--muted);'>No notifications yet.</p>";
+        listEl.innerHTML = `<p style='color:var(--muted);'>${isKn ? _i.t("modal.no_notifications") : "No notifications yet."}</p>`;
         return;
       }
       listEl.innerHTML = items
@@ -120,14 +122,14 @@ function initNotificationCenter(onNavigateTab = null) {
           <div style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; ${n.is_read ? 'opacity:0.75;' : 'border-color:var(--emerald);'}">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
               <strong>${escapeHtml(n.title)}</strong>
-              <span class="pill ${n.is_read ? 'pill-gray' : 'pill-green'}">${n.is_read ? 'Read' : 'New'}</span>
+              <span class="pill ${n.is_read ? 'pill-gray' : 'pill-green'}">${n.is_read ? (isKn ? 'ಓದಲಾಗಿದೆ' : 'Read') : (isKn ? 'ಹೊಸದು' : 'New')}</span>
             </div>
             <div style="font-size:0.86rem; color:var(--muted); margin:4px 0;">${escapeHtml(n.message)}</div>
             <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; color:var(--muted);">
               <span>${new Date(n.created_at).toLocaleString()}</span>
               <div style="display:flex; gap:6px;">
-                ${n.link_tab && onNavigateTab ? `<button type="button" class="btn btn-outline btn-sm" data-notif-tab="${escapeHtml(n.link_tab)}" data-notif-id="${n.id}">Open</button>` : ""}
-                ${!n.is_read ? `<button type="button" class="btn btn-primary btn-sm" data-notif-read="${n.id}">Mark Read</button>` : ""}
+                ${n.link_tab && onNavigateTab ? `<button type="button" class="btn btn-outline btn-sm" data-notif-tab="${escapeHtml(n.link_tab)}" data-notif-id="${n.id}">${isKn ? 'ತೆರೆಯಿರಿ' : 'Open'}</button>` : ""}
+                ${!n.is_read ? `<button type="button" class="btn btn-primary btn-sm" data-notif-read="${n.id}">${isKn ? 'ಓದಿದಂತೆ ಗುರುತಿಸಿ' : 'Mark Read'}</button>` : ""}
               </div>
             </div>
           </div>
@@ -166,7 +168,8 @@ function initNotificationCenter(onNavigateTab = null) {
   if (markAllBtn) {
     markAllBtn.addEventListener("click", async () => {
       await apiFetch("/api/notifications/read/", { method: "POST", body: {} });
-      showToast("All notifications marked as read.", "success");
+      const _i = window.KrishiI18n || null;
+      showToast(_i && _i.getSiteLang() === "kn" ? _i.t("modal.all_read_toast") : "All notifications marked as read.", "success");
       await refresh();
     });
   }
@@ -224,14 +227,17 @@ function renderMarketChart(containerEl, series, predictedPrice = null, isDemoDat
 
   const polyline = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const area = `${pts[0].x},${h - pad} ${polyline} ${pts[pts.length - 1].x},${h - pad}`;
-  const observedLabel = isDemoData
-    ? "Observed Historical Price (Demo Sample)"
-    : "Observed Live Price (AGMARKNET / data.gov.in)";
+  const _i = window.KrishiI18n || null;
+  const isKn = Boolean(_i && _i.getSiteLang() === "kn");
+  const observedLabel = isKn
+    ? (isDemoData ? "ದಾಖಲಾದ ಐತಿಹಾಸಿಕ ಬೆಲೆ (ಡೆಮೊ ಮಾದರಿ)" : "ದಾಖಲಾದ ಲೈವ್ ಬೆಲೆ (AGMARKNET / data.gov.in)")
+    : (isDemoData ? "Observed Historical Price (Demo Sample)" : "Observed Live Price (AGMARKNET / data.gov.in)");
+  const predictedLegend = isKn ? "ಅಂದಾಜು ಬೆಲೆ (ಖಚಿತವಲ್ಲದ ಮುನ್ಸೂಚನೆ)" : "Predicted Price Estimate (Not Guaranteed)";
 
   containerEl.innerHTML = `
     <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">
       <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#4ade80;margin-right:4px;"></span>${observedLabel}</span>
-      ${hasForecast ? `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#fbbf24;margin-right:4px;"></span>Predicted Price Estimate (Not Guaranteed)</span>` : ""}
+      ${hasForecast ? `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#fbbf24;margin-right:4px;"></span>${predictedLegend}</span>` : ""}
     </div>
     <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;">
       <defs>
@@ -262,8 +268,10 @@ function renderMarketChart(containerEl, series, predictedPrice = null, isDemoDat
 
 function renderMandiBars(containerEl, mandis) {
   if (!containerEl) return;
+  const _i = window.KrishiI18n || null;
+  const isKn = Boolean(_i && _i.getSiteLang() === "kn");
   if (!mandis || mandis.length === 0) {
-    containerEl.innerHTML = "<p style='color:var(--muted)'>No mandi comparisons available for the selected filters.</p>";
+    containerEl.innerHTML = `<p style='color:var(--muted)'>${isKn ? "ಆಯ್ಕೆಮಾಡಿದ ಫಿಲ್ಟರ್‌ಗಳಿಗೆ ಯಾವುದೇ ಮಂಡಿ ಹೋಲಿಕೆ ಲಭ್ಯವಿಲ್ಲ." : "No mandi comparisons available for the selected filters."}</p>`;
     return;
   }
   const top = Math.max(...mandis.map((m) => m.avg_modal), 1);
@@ -271,14 +279,19 @@ function renderMandiBars(containerEl, mandis) {
     .map((m) => {
       const pct = Math.max(12, Math.round((m.avg_modal / top) * 100));
       const locLabel = [m.district, m.state].filter(Boolean).join(", ");
+      const unitTxt = isKn ? "ಕ್ವಿಂಟಾಲ್" : "qtl";
+      const minLbl = isKn ? "ಕನಿಷ್ಠ" : "Min";
+      const maxLbl = isKn ? "ಗರಿಷ್ಠ" : "Max";
+      const dateLbl = isKn ? "ದಿನಾಂಕ" : "Date";
+      const badgeLbl = isKn ? (m.is_demo ? "ಡೆಮೊ ದತ್ತಾಂಶ" : "ಲೈವ್ ದತ್ತಾಂಶ") : (m.is_demo ? "DEMO DATA" : "LIVE DATA");
       return `
       <div style="margin-bottom:10px;">
         <div style="display:flex;justify-content:space-between;font-size:0.86rem;font-weight:600;color:var(--text);">
           <span>${escapeHtml(m.mandi_name)}${locLabel ? ` (${escapeHtml(locLabel)})` : ""}</span>
-          <span style="color:#86efac;">${formatINR(m.avg_modal)} / qtl</span>
+          <span style="color:#86efac;">${formatINR(m.avg_modal)} / ${unitTxt}</span>
         </div>
         <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">
-          Min ${formatINR(m.avg_min)} • Max ${formatINR(m.avg_max)} • Date: ${escapeHtml(m.price_date || "")} • ${m.is_demo ? "DEMO DATA" : "LIVE DATA"}
+          ${minLbl} ${formatINR(m.avg_min)} • ${maxLbl} ${formatINR(m.avg_max)} • ${dateLbl}: ${escapeHtml(m.price_date || "")} • ${badgeLbl}
         </div>
         <div style="background:rgba(255,255,255,0.12);border-radius:999px;height:10px;margin-top:4px;overflow:hidden;">
           <div style="width:${pct}%;height:100%;background:linear-gradient(90deg,#16a34a,#4ade80);"></div>
@@ -290,40 +303,49 @@ function renderMandiBars(containerEl, mandis) {
 
 function renderMarketRecordsTable(containerEl, rows, liveUnavailable = false) {
   if (!containerEl) return;
+  const _i = window.KrishiI18n || null;
+  const isKn = Boolean(_i && _i.getSiteLang() === "kn");
   if (!rows || rows.length === 0) {
+    if (isKn) {
+      containerEl.innerHTML = liveUnavailable
+        ? "<p style='color:#fde68a;margin:0;'>ಪರಿಶೀಲಿಸಿದ ಲೈವ್ AGMARKNET ದಾಖಲೆಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ. ಡೆಮೊ ಮೋಡ್‌ಗೆ ಬದಲಾಯಿಸಿ ಅಥವಾ ನಿರ್ವಾಹಕರ ಮೂಲಕ ಸಿಂಕ್ ಮಾಡಿ.</p>"
+        : "<p style='color:var(--muted);margin:0;'>ಈ ಫಿಲ್ಟರ್‌ಗಳಿಗೆ ಹೊಂದಾಣಿಕೆಯಾಗುವ ಮಾರುಕಟ್ಟೆ ಬೆಲೆ ದಾಖಲೆಗಳಿಲ್ಲ.</p>";
+      return;
+    }
     containerEl.innerHTML = liveUnavailable
       ? "<p style='color:#fde68a;margin:0;'>No verified live AGMARKNET records available yet. Configure <code>DATA_GOV_IN_API_KEY</code> and run Market Sync, or switch to Demo Mode.</p>"
       : "<p style='color:var(--muted);margin:0;'>No observed market price records match these filters.</p>";
     return;
   }
+  const col = (key, fb) => (isKn ? _i.t(key) : fb);
   containerEl.innerHTML = `
     <div class="table-wrap" style="max-height:280px; overflow:auto;">
       <table>
         <thead>
           <tr>
-            <th>Crop / Variety</th>
-            <th>Grade</th>
-            <th>Market (Mandi)</th>
-            <th>District / State</th>
-            <th>Min–Max (₹/qtl)</th>
-            <th>Modal Rate</th>
-            <th>Arrivals</th>
-            <th>Date &amp; Source</th>
+            <th>${col("intel.th_crop_var", "Crop / Variety")}</th>
+            <th>${col("intel.th_grade", "Grade")}</th>
+            <th>${col("intel.th_mandi", "Market (Mandi)")}</th>
+            <th>${col("intel.th_dist_state", "District / State")}</th>
+            <th>${col("intel.th_minmax", "Min–Max (₹/qtl)")}</th>
+            <th>${col("intel.th_modal", "Modal Rate")}</th>
+            <th>${col("intel.th_arrivals", "Arrivals")}</th>
+            <th>${col("intel.th_date_src", "Date & Source")}</th>
           </tr>
         </thead>
         <tbody>
           ${rows.map((r) => `
             <tr>
-              <td><strong>${escapeHtml(r.crop_name)}</strong><br><small style="color:var(--muted);">${escapeHtml(r.variety || "FAQ")}</small></td>
+              <td><strong>${escapeHtml(isKn ? _i.tCrop(r.crop_name) : r.crop_name)}</strong><br><small style="color:var(--muted);">${escapeHtml(r.variety || "FAQ")}</small></td>
               <td>${escapeHtml(r.grade || "FAQ")}</td>
               <td>${escapeHtml(r.mandi_name)}</td>
               <td>${escapeHtml([r.district, r.state].filter(Boolean).join(", ") || "—")}</td>
               <td>${formatINR(r.min_price)} – ${formatINR(r.max_price)}</td>
               <td><strong style="color:#86efac;">${formatINR(r.modal_price)}</strong></td>
-              <td>${r.arrival_tonnes !== null && r.arrival_tonnes !== undefined ? `${escapeHtml(r.arrival_tonnes)} T` : "Not reported"}</td>
+              <td>${r.arrival_tonnes !== null && r.arrival_tonnes !== undefined ? `${escapeHtml(r.arrival_tonnes)} ${isKn ? "ಟನ್" : "T"}` : col("intel.not_reported", "Not reported")}</td>
               <td>
                 <div>${escapeHtml(r.price_date)}</div>
-                <span class="pill ${r.is_demo ? "pill-amber" : "pill-green"}" style="font-size:0.68rem;">${r.is_demo ? "DEMO DATA" : "LIVE DATA"}</span>
+                <span class="pill ${r.is_demo ? "pill-amber" : "pill-green"}" style="font-size:0.68rem;">${isKn ? (r.is_demo ? "ಡೆಮೊ ದತ್ತಾಂಶ" : "ಲೈವ್ ದತ್ತಾಂಶ") : (r.is_demo ? "DEMO DATA" : "LIVE DATA")}</span>
                 <small style="display:block;color:var(--muted);">${escapeHtml(r.source)}</small>
               </td>
             </tr>`).join("")}
@@ -347,52 +369,55 @@ function populateFilterSelect(selectEl, values, allLabel, preserveCurrent = true
 
 function renderDemandRecommendations(containerEl, data, onSelectCrop = null) {
   if (!containerEl || !data) return;
+  const _i = window.KrishiI18n || null;
+  const isKn = Boolean(_i && _i.getSiteLang() === "kn");
   const df = data.demand_forecast || {};
   const rec = data.recommendations || {};
   const outlook = data.forward_outlook || [];
   const topCrops = rec.top_demand_crops || [];
 
   const demandBadge = df.demand_score >= 75 ? "pill-green" : df.demand_score >= 58 ? "pill-amber" : "pill-gray";
+  const demLevelTxt = isKn ? _i.tDemand(df.demand_level || "Steady") : (df.demand_level || "Steady");
 
   containerEl.innerHTML = `
     <div class="grid grid-2" style="align-items:start; margin-top:16px;">
       <div class="card" style="box-shadow:none;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <h3 style="margin:0;">Demand Forecast &amp; Market Recommendation</h3>
-          <span class="pill ${demandBadge}">${escapeHtml(df.demand_level || "Steady")} • ${df.demand_score || 60}/100</span>
+          <h3 style="margin:0;">${isKn ? "ಬೇಡಿಕೆ ಮುನ್ಸೂಚನೆ ಮತ್ತು ಮಾರುಕಟ್ಟೆ ಶಿಫಾರಸು" : "Demand Forecast &amp; Market Recommendation"}</h3>
+          <span class="pill ${demandBadge}">${escapeHtml(demLevelTxt)} • ${df.demand_score || 60}/100</span>
         </div>
         <div class="alert-banner alert-success" style="margin-top:12px;">
-          <strong>Recommended Action:</strong> ${escapeHtml(rec.timing_action || "")}<br>
+          <strong>${isKn ? "ಶಿಫಾರಸು ಮಾಡಿದ ಕ್ರಮ:" : "Recommended Action:"}</strong> ${escapeHtml(rec.timing_action || "")}<br>
           <span style="font-size:0.88rem;">${escapeHtml(rec.timing_reason || "")}</span>
         </div>
         <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:0.88rem; color:var(--muted);">
-          <span>7-Day Demand: <strong style="color:var(--text);">${df.forecasted_7d_demand_tonnes || 0} Tonnes</strong></span>
-          <span>Live Bid Interest: <strong style="color:var(--text);">${df.bids_per_lot || 0} bids/lot</strong></span>
-          <span>Suggested Reserve: <strong style="color:var(--emerald);">${formatINR(rec.recommended_reserve_price)}/qtl</strong></span>
+          <span>${isKn ? "7-ದಿನಗಳ ಬೇಡಿಕೆ:" : "7-Day Demand:"} <strong style="color:var(--text);">${df.forecasted_7d_demand_tonnes || 0} ${isKn ? "ಟನ್" : "Tonnes"}</strong></span>
+          <span>${isKn ? "ನೇರ ಬಿಡ್ ಆಸಕ್ತಿ:" : "Live Bid Interest:"} <strong style="color:var(--text);">${df.bids_per_lot || 0} ${isKn ? "ಬಿಡ್/ಲಾಟ್" : "bids/lot"}</strong></span>
+          <span>${isKn ? "ಸೂಚಿತ ಮೀಸಲು ಬೆಲೆ:" : "Suggested Reserve:"} <strong style="color:var(--emerald);">${rec.recommended_reserve_price ? formatINR(rec.recommended_reserve_price) : "—"}${isKn ? "/ಕ್ವಿಂಟಾಲ್" : "/qtl"}</strong></span>
         </div>
         <div class="table-wrap" style="margin-top:12px;">
           <table>
-            <thead><tr><th>Horizon</th><th>Projected Price</th><th>Interval (Low–High)</th></tr></thead>
+            <thead><tr><th>${isKn ? "ಅವಧಿ" : "Horizon"}</th><th>${isKn ? "ಅಂದಾಜು ಬೆಲೆ" : "Projected Price"}</th><th>${isKn ? "ಶ್ರೇಣಿ (ಕನಿಷ್ಠ–ಗರಿಷ್ಠ)" : "Interval (Low–High)"}</th></tr></thead>
             <tbody>
-              ${outlook.length ? outlook.map((o) => `<tr><td>${escapeHtml(o.horizon)}</td><td><strong>${formatINR(o.projected_modal_price)}</strong></td><td>${o.low ? `${formatINR(o.low)} – ${formatINR(o.high)}` : "—"}</td></tr>`).join("") : "<tr><td colspan='3' style='color:var(--muted);'>Insufficient historical records for horizon table.</td></tr>"}
+              ${outlook.length ? outlook.map((o) => `<tr><td>${escapeHtml(o.horizon)}</td><td><strong>${formatINR(o.projected_modal_price)}</strong></td><td>${o.low ? `${formatINR(o.low)} – ${formatINR(o.high)}` : "—"}</td></tr>`).join("") : `<tr><td colspan='3' style='color:var(--muted);'>${isKn ? "ಅವಧಿ ಕೋಷ್ಟಕಕ್ಕಾಗಿ ಸಾಕಷ್ಟು ಐತಿಹಾಸಿಕ ದಾಖಲೆಗಳಿಲ್ಲ." : "Insufficient historical records for horizon table."}</td></tr>`}
             </tbody>
           </table>
         </div>
       </div>
 
       <div class="card" style="box-shadow:none;">
-        <h3 style="margin-top:0;">High-Demand Crops Right Now</h3>
-        <p style="color:var(--muted); font-size:0.86rem; margin-top:0;">Ranked by Agmarknet arrival absorption, price trend &amp; live buyer bidding activity.</p>
+        <h3 style="margin-top:0;">${isKn ? "ಪ್ರಸ್ತುತ ಹೆಚ್ಚಿನ ಬೇಡಿಕೆಯ ಬೆಳೆಗಳು" : "High-Demand Crops Right Now"}</h3>
+        <p style="color:var(--muted); font-size:0.86rem; margin-top:0;">${isKn ? "ಮಂಡಿ ಆವಕ, ಬೆಲೆ ಪ್ರವೃತ್ತಿ ಮತ್ತು ನೇರ ಖರೀದಿದಾರರ ಬಿಡ್ ಚಟುವಟಿಕೆಯ ಆಧಾರದ ಮೇಲೆ ಶ್ರೇಣೀಕರಿಸಲಾಗಿದೆ." : "Ranked by Agmarknet arrival absorption, price trend &amp; live buyer bidding activity."}</p>
         <div class="grid" style="gap:10px;">
           ${topCrops.map((c) => `
             <div style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
               <div>
-                <strong>${escapeHtml(c.crop_name)}</strong>
-                <div style="font-size:0.82rem; color:var(--muted);">Forecast: ${formatINR(c.predicted_modal_price)}/qtl • ${c.forecasted_7d_demand_tonnes}T/wk</div>
+                <strong>${escapeHtml(isKn ? _i.tCrop(c.crop_name) : c.crop_name)}</strong>
+                <div style="font-size:0.82rem; color:var(--muted);">${isKn ? "ಅಂದಾಜು:" : "Forecast:"} ${c.predicted_modal_price ? formatINR(c.predicted_modal_price) : "—"}${isKn ? "/ಕ್ವಿಂ" : "/qtl"} • ${c.forecasted_7d_demand_tonnes}${isKn ? "ಟನ್/ವಾರ" : "T/wk"}</div>
               </div>
               <div style="display:flex; gap:6px; align-items:center;">
                 <span class="pill ${c.demand_score >= 75 ? 'pill-green' : 'pill-amber'}">${c.demand_score}/100</span>
-                ${onSelectCrop ? `<button type="button" class="btn btn-outline btn-sm" data-rec-crop="${escapeHtml(c.crop_name)}">View</button>` : ""}
+                ${onSelectCrop ? `<button type="button" class="btn btn-outline btn-sm" data-rec-crop="${escapeHtml(c.crop_name)}">${isKn ? "ನೋಡಿ" : "View"}</button>` : ""}
               </div>
             </div>
           `).join("")}
@@ -410,12 +435,15 @@ function renderDemandRecommendations(containerEl, data, onSelectCrop = null) {
 
 function renderDemandForecastDashboard(containerEl, payload) {
   if (!containerEl || !payload) return;
+  const _i = window.KrishiI18n || null;
+  const isKn = Boolean(_i && _i.getSiteLang() === "kn");
   const sel = payload.selected_crop || {};
   const series = sel.demand_history_series || [];
   const crops = payload.crop_wise_demand || [];
   const high = payload.high_demand_crops || [];
   const low = payload.low_demand_crops || [];
   const locs = payload.location_trends || [];
+  const dispCrop = isKn ? _i.tCrop(sel.crop_name || "") : (sel.crop_name || "");
 
   const maxDem = Math.max(1, ...series.map((s) => Number(s.estimated_demand_index_qtl || 0)));
   const barsHtml = series.length
@@ -428,54 +456,54 @@ function renderDemandForecastDashboard(containerEl, payload) {
             <span style="font-size:0.68rem; color:var(--muted);">${escapeHtml(s.date.slice(5))}</span>
           </div>`;
       }).join("")
-    : "<p style='color:var(--muted);'>No historical arrival/demand points recorded for this crop yet.</p>";
+    : `<p style='color:var(--muted);'>${isKn ? "ಈ ಬೆಳೆಗೆ ಇನ್ನೂ ಐತಿಹಾಸಿಕ ಆವಕ/ಬೇಡಿಕೆ ಅಂಕಿಅಂಶಗಳು ದಾಖಲಾಗಿಲ್ಲ." : "No historical arrival/demand points recorded for this crop yet."}</p>`;
 
   containerEl.innerHTML = `
     <div class="card" style="margin-top:16px; border-color:rgba(251,191,36,0.38);">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div>
-          <span class="pill pill-amber">INDEPENDENT DEMAND FORECASTING MODULE</span>
-          <h3 style="margin:6px 0 2px;">Buyer Demand &amp; Supply-Balance Dashboard — ${escapeHtml(sel.crop_name || "")}</h3>
-          <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(sel.methodology_note || "")} Forecast Period: <strong>${escapeHtml(payload.forecast_period || "")}</strong></div>
+          <span class="pill pill-amber">${isKn ? "ಸ್ವತಂತ್ರ ಬೇಡಿಕೆ ಮುನ್ಸೂಚನೆ ವಿಭಾಗ" : "INDEPENDENT DEMAND FORECASTING MODULE"}</span>
+          <h3 style="margin:6px 0 2px;">${isKn ? `ಖರೀದಿದಾರರ ಬೇಡಿಕೆ ಮತ್ತು ಪೂರೈಕೆ ಸಮತೋಲನ — ${escapeHtml(dispCrop)}` : `Buyer Demand &amp; Supply-Balance Dashboard — ${escapeHtml(dispCrop)}`}</h3>
+          <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(isKn ? (sel.limitations || sel.methodology_note || "") : (sel.methodology_note || ""))} ${isKn ? "ಮುನ್ಸೂಚನೆ ಅವಧಿ:" : "Forecast Period:"} <strong>${isKn ? "ಮುಂದಿನ 7 ರಿಂದ 30 ದಿನಗಳು" : escapeHtml(payload.forecast_period || "")}</strong></div>
         </div>
-        <span class="pill ${sel.demand_score >= 70 ? "pill-green" : "pill-amber"}">${escapeHtml(sel.demand_level || "")} (${sel.demand_score || 0}/100)</span>
+        <span class="pill ${sel.demand_score >= 70 ? "pill-green" : "pill-amber"}">${escapeHtml(isKn ? _i.tDemand(sel.demand_level || "") : (sel.demand_level || ""))} (${sel.demand_score || 0}/100)</span>
       </div>
 
       <div class="grid grid-4" style="margin-top:12px;">
-        <div class="kpi-card"><div class="kpi-label">Expected 7-Day Demand</div><div class="kpi-value" style="font-size:1.3rem;">${sel.expected_7d_demand_quintals || 0} qtl</div></div>
-        <div class="kpi-card"><div class="kpi-label">Expected 30-Day Demand</div><div class="kpi-value" style="font-size:1.3rem;">${sel.expected_30d_demand_quintals || 0} qtl</div></div>
-        <div class="kpi-card"><div class="kpi-label">Buyer Activity / Searches</div><div class="kpi-value" style="font-size:1.25rem;">${sel.total_bids || 0} bids • ${sel.search_interest_hits || 0} hits</div></div>
-        <div class="kpi-card"><div class="kpi-label">Supply-Demand Balance</div><div class="kpi-value" style="font-size:0.95rem;">${escapeHtml(sel.supply_demand_imbalance || "")}</div></div>
+        <div class="kpi-card"><div class="kpi-label">${isKn ? "ನಿರೀಕ್ಷಿತ 7-ದಿನಗಳ ಬೇಡಿಕೆ" : "Expected 7-Day Demand"}</div><div class="kpi-value" style="font-size:1.3rem;">${sel.expected_7d_demand_quintals || 0} ${isKn ? "ಕ್ವಿಂ" : "qtl"}</div></div>
+        <div class="kpi-card"><div class="kpi-label">${isKn ? "ನಿರೀಕ್ಷಿತ 30-ದಿನಗಳ ಬೇಡಿಕೆ" : "Expected 30-Day Demand"}</div><div class="kpi-value" style="font-size:1.3rem;">${sel.expected_30d_demand_quintals || 0} ${isKn ? "ಕ್ವಿಂ" : "qtl"}</div></div>
+        <div class="kpi-card"><div class="kpi-label">${isKn ? "ಖರೀದಿದಾರರ ಚಟುವಟಿಕೆ / ಹುಡುಕಾಟ" : "Buyer Activity / Searches"}</div><div class="kpi-value" style="font-size:1.25rem;">${sel.total_bids || 0} ${isKn ? "ಬಿಡ್" : "bids"} • ${sel.search_interest_hits || 0} ${isKn ? "ಹುಡುಕಾಟ" : "hits"}</div></div>
+        <div class="kpi-card"><div class="kpi-label">${isKn ? "ಪೂರೈಕೆ-ಬೇಡಿಕೆ ಸಮತೋಲನ" : "Supply-Demand Balance"}</div><div class="kpi-value" style="font-size:0.95rem;">${escapeHtml(isKn ? _i.tDemand(sel.supply_demand_imbalance || "") : (sel.supply_demand_imbalance || ""))}</div></div>
       </div>
 
       <div class="grid grid-2" style="margin-top:14px; align-items:start;">
         <div class="card" style="box-shadow:none;">
-          <h4 style="margin-top:0;">Historical Arrival &amp; Demand Trend (${escapeHtml(sel.crop_name || "")})</h4>
+          <h4 style="margin-top:0;">${isKn ? `ಐತಿಹಾಸಿಕ ಆವಕ ಮತ್ತು ಬೇಡಿಕೆ ಪ್ರವೃತ್ತಿ (${escapeHtml(dispCrop)})` : `Historical Arrival &amp; Demand Trend (${escapeHtml(dispCrop)})`}</h4>
           <div style="display:flex; align-items:flex-end; gap:6px; height:140px; padding-top:14px; border-bottom:1px solid var(--border);">${barsHtml}</div>
           <div style="margin-top:12px; display:flex; gap:14px; flex-wrap:wrap; font-size:0.82rem;">
-            <div><strong style="color:#86efac;">High-Demand Crops:</strong> ${high.map((c) => `${escapeHtml(c.crop_name)} (${c.demand_score})`).join(", ") || "—"}</div>
-            <div><strong style="color:#fde68a;">Lower-Demand Crops:</strong> ${low.slice(0, 4).map((c) => `${escapeHtml(c.crop_name)} (${c.demand_score})`).join(", ") || "—"}</div>
+            <div><strong style="color:#86efac;">${isKn ? "ಹೆಚ್ಚು ಬೇಡಿಕೆಯ ಬೆಳೆಗಳು:" : "High-Demand Crops:"}</strong> ${high.map((c) => `${escapeHtml(isKn ? _i.tCrop(c.crop_name) : c.crop_name)} (${c.demand_score})`).join(", ") || "—"}</div>
+            <div><strong style="color:#fde68a;">${isKn ? "ಕಡಿಮೆ ಬೇಡಿಕೆಯ ಬೆಳೆಗಳು:" : "Lower-Demand Crops:"}</strong> ${low.slice(0, 4).map((c) => `${escapeHtml(isKn ? _i.tCrop(c.crop_name) : c.crop_name)} (${c.demand_score})`).join(", ") || "—"}</div>
           </div>
         </div>
         <div class="card" style="box-shadow:none;">
-          <h4 style="margin-top:0;">Demand Trends by Location &amp; Crop</h4>
+          <h4 style="margin-top:0;">${isKn ? "ಸ್ಥಳ ಮತ್ತು ಬೆಳೆ ಪ್ರಕಾರ ಬೇಡಿಕೆ ಪ್ರವೃತ್ತಿ" : "Demand Trends by Location &amp; Crop"}</h4>
           <div class="table-wrap" style="max-height:220px; overflow:auto;">
             <table>
-              <thead><tr><th>Crop</th><th>Level</th><th>Score</th><th>7d Est.</th><th>Balance</th></tr></thead>
+              <thead><tr><th>${isKn ? "ಬೆಳೆ" : "Crop"}</th><th>${isKn ? "ಮಟ್ಟ" : "Level"}</th><th>${isKn ? "ಅಂಕ" : "Score"}</th><th>${isKn ? "7-ದಿನ ಅಂದಾಜು" : "7d Est."}</th><th>${isKn ? "ಸಮತೋಲನ" : "Balance"}</th></tr></thead>
               <tbody>
                 ${crops.slice(0, 8).map((c) => `
                   <tr>
-                    <td><strong>${escapeHtml(c.crop_name)}</strong></td>
-                    <td><span class="pill ${c.demand_score >= 70 ? "pill-green" : "pill-amber"}">${escapeHtml(c.demand_level)}</span></td>
+                    <td><strong>${escapeHtml(isKn ? _i.tCrop(c.crop_name) : c.crop_name)}</strong></td>
+                    <td><span class="pill ${c.demand_score >= 70 ? "pill-green" : "pill-amber"}">${escapeHtml(isKn ? _i.tDemand(c.demand_level) : c.demand_level)}</span></td>
                     <td>${c.demand_score}/100</td>
-                    <td>${c.expected_7d_demand_quintals} qtl</td>
-                    <td style="font-size:0.78rem;">${escapeHtml(c.supply_demand_imbalance)}</td>
+                    <td>${c.expected_7d_demand_quintals} ${isKn ? "ಕ್ವಿಂ" : "qtl"}</td>
+                    <td style="font-size:0.78rem;">${escapeHtml(isKn ? _i.tDemand(c.supply_demand_imbalance) : c.supply_demand_imbalance)}</td>
                   </tr>`).join("")}
               </tbody>
             </table>
           </div>
           <div style="margin-top:10px; font-size:0.78rem; color:var(--muted);">
-            <strong>Top Active Locations:</strong> ${locs.slice(0, 5).map((l) => `${escapeHtml(l.location)} (${l.total_bids} bids)`).join(" • ") || "—"}
+            <strong>${isKn ? "ಸಕ್ರಿಯ ಮಾರುಕಟ್ಟೆ ಸ್ಥಳಗಳು:" : "Top Active Locations:"}</strong> ${locs.slice(0, 5).map((l) => `${escapeHtml(l.location)} (${l.total_bids} ${isKn ? "ಬಿಡ್" : "bids"})`).join(" • ") || "—"}
           </div>
         </div>
       </div>
@@ -732,26 +760,50 @@ function openFooterPolicyModal(kind) {
   const bodyEl = document.getElementById("footerPolicyBody");
   if (!modal || !titleEl || !bodyEl) return;
 
-  const contentMap = {
-    privacy: {
-      title: "Privacy Policy — AI-KrishiSeva",
-      html:
-        "<p><strong>Aadhaar KYC Privacy:</strong> 12-digit Aadhaar inputs are keyed-SHA256 hashed on the server and never stored or displayed in plaintext (only masked format <code>XXXX-XXXX-1234</code> is shown).</p>" +
-        "<p><strong>Payment Proofs &amp; Authorization:</strong> Buyer payment screenshots and UTR references are accessible strictly to Platform Administrators and the deal's buyer and farmer. Buyer search trend logging is stored purely as aggregated keyword counters without user identifiers.</p>",
-    },
-    terms: {
-      title: "Terms &amp; Conditions — AI-KrishiSeva",
-      html:
-        "<p><strong>Role-Separated Trading:</strong> Farmers may list crops with zero listing fee, review competing buyer bids, and accept offers. Buyers submit authentic UTR numbers and payment screenshots subject to Admin verification.</p>" +
-        "<p><strong>Quality Grades &amp; Rewards:</strong> Listed Grade A/B/C tiers are seller-declared platform classifications (not official AGMARK certification). Loyalty points are non-cash rewards redeemable solely for Equipment Marketplace discounts.</p>",
-    },
-    disclaimer: {
-      title: "Platform &amp; Data Disclaimer",
-      html:
-        "<p><strong>Market Data &amp; ML Forecasts:</strong> Historical prices combine official AGMARKNET / data.gov.in / e-NAM references (when configured) and clearly marked demonstration sample series. Price and demand forecasts are analytical estimates and do not guarantee future mandi rates.</p>" +
-        "<p><strong>Payments &amp; Support Contact:</strong> Wallet top-ups marked Sandbox operate strictly in demonstration mode. Support details (<code>krishiseva012@gmail.com</code>, <code>1800123465</code>) are project-supplied contact channels and not an external government helpline.</p>",
-    },
-  };
+  const _i = window.KrishiI18n || null;
+  const isKn = Boolean(_i && _i.getSiteLang() === "kn");
+
+  const contentMap = isKn
+    ? {
+        privacy: {
+          title: "ಗೌಪ್ಯತಾ ನೀತಿ — AI-KrishiSeva",
+          html:
+            "<p><strong>ಆಧಾರ್ KYC ಗೌಪ್ಯತೆ:</strong> 12-ಅಂಕಿಯ ಆಧಾರ್ ಸಂಖ್ಯೆಯನ್ನು ಸರ್ವರ್‌ನಲ್ಲಿ SHA-256 ಹ್ಯಾಶ್ ಮಾಡಿ ಸಂಗ್ರಹಿಸಲಾಗುತ್ತದೆ; ಸಂಪೂರ್ಣ ಸಂಖ್ಯೆಯನ್ನು ಎಂದಿಗೂ ತೋರಿಸಲಾಗುವುದಿಲ್ಲ (ಕೇವಲ <code>XXXX-XXXX-1234</code> ರೂಪದಲ್ಲಿ ಪ್ರದರ್ಶಿಸಲಾಗುತ್ತದೆ).</p>" +
+            "<p><strong>ಪಾವತಿ ಪುರಾವೆ ಮತ್ತು ದೃಢೀಕರಣ:</strong> ಖರೀದಿದಾರರ ಪಾವತಿ ಸ್ಕ್ರೀನ್‌ಶಾಟ್‌ಗಳು ಮತ್ತು UTR ಉಲ್ಲೇಖಗಳು ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ನಿರ್ವಾಹಕರು ಹಾಗೂ ಸಂಬಂಧಿತ ರೈತ ಮತ್ತು ಖರೀದಿದಾರರಿಗೆ ಮಾತ್ರ ಲಭ್ಯವಿರುತ್ತವೆ.</p>",
+        },
+        terms: {
+          title: "ನಿಯಮಗಳು ಮತ್ತು ಷರತ್ತುಗಳು — AI-KrishiSeva",
+          html:
+            "<p><strong>ಪಾತ್ರ-ಆಧಾರಿತ ವ್ಯಾಪಾರ:</strong> ರೈತರು ಶೂನ್ಯ ಶುಲ್ಕದಲ್ಲಿ ಬೆಳೆಗಳನ್ನು ಪಟ್ಟಿ ಮಾಡಬಹುದು, ಸ್ಪರ್ಧಾತ್ಮಕ ಬಿಡ್‌ಗಳನ್ನು ಪರಿಶೀಲಿಸಬಹುದು ಮತ್ತು ಉತ್ತಮ ದರವನ್ನು ಒಪ್ಪಿಕೊಳ್ಳಬಹುದು.</p>" +
+            "<p><strong>ಗುಣಮಟ್ಟ ಶ್ರೇಣಿಗಳು ಮತ್ತು ಬಹುಮಾನ:</strong> ಶ್ರೇಣಿ A/B/C ರೈತ ಘೋಷಿತ ವರ್ಗೀಕರಣಗಳಾಗಿವೆ (ಅಧಿಕೃತ AGMARK ಪ್ರಮಾಣಪತ್ರವಲ್ಲ). ಲಾಯಲ್ಟಿ ಪಾಯಿಂಟ್‌ಗಳು ಕೃಷಿ ಉಪಕರಣ ರಿಯಾಯಿತಿಗೆ ಮಾತ್ರ ಬಳಸಬಹುದಾದ ನಗದು ರಹಿತ ಬಹುಮಾನಗಳಾಗಿವೆ.</p>",
+        },
+        disclaimer: {
+          title: "ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ಮತ್ತು ದತ್ತಾಂಶ ಹಕ್ಕು ನಿರಾಕರಣೆ",
+          html:
+            "<p><strong>ಮಾರುಕಟ್ಟೆ ದತ್ತಾಂಶ ಮತ್ತು ML ಮುನ್ಸೂಚನೆ:</strong> ಲಭ್ಯವಿದ್ದಾಗ ಅಧಿಕೃತ AGMARKNET / data.gov.in ದತ್ತಾಂಶ ಮತ್ತು ಪ್ರತ್ಯೇಕವಾಗಿ ಗುರುತಿಸಲಾದ ಡೆಮೊ ಮಾದರಿಗಳನ್ನು ಬಳಸಲಾಗುತ್ತದೆ. ಭವಿಷ್ಯದ ಮಂಡಿ ಬೆಲೆಗಳು ಖಚಿತವಲ್ಲ.</p>" +
+            "<p><strong>ಪಾವತಿ ಮತ್ತು ಸಹಾಯವಾಣಿ:</strong> ಸಂಪರ್ಕ ವಿವರಗಳು (<code>krishiseva012@gmail.com</code>, <code>1800123465</code>) ಯೋಜನೆಯ ಸಹಾಯ ಚಾನೆಲ್‌ಗಳಾಗಿವೆ.</p>",
+        },
+      }
+    : {
+        privacy: {
+          title: "Privacy Policy — AI-KrishiSeva",
+          html:
+            "<p><strong>Aadhaar KYC Privacy:</strong> 12-digit Aadhaar inputs are keyed-SHA256 hashed on the server and never stored or displayed in plaintext (only masked format <code>XXXX-XXXX-1234</code> is shown).</p>" +
+            "<p><strong>Payment Proofs &amp; Authorization:</strong> Buyer payment screenshots and UTR references are accessible strictly to Platform Administrators and the deal's buyer and farmer. Buyer search trend logging is stored purely as aggregated keyword counters without user identifiers.</p>",
+        },
+        terms: {
+          title: "Terms &amp; Conditions — AI-KrishiSeva",
+          html:
+            "<p><strong>Role-Separated Trading:</strong> Farmers may list crops with zero listing fee, review competing buyer bids, and accept offers. Buyers submit authentic UTR numbers and payment screenshots subject to Admin verification.</p>" +
+            "<p><strong>Quality Grades &amp; Rewards:</strong> Listed Grade A/B/C tiers are seller-declared platform classifications (not official AGMARK certification). Loyalty points are non-cash rewards redeemable solely for Equipment Marketplace discounts.</p>",
+        },
+        disclaimer: {
+          title: "Platform &amp; Data Disclaimer",
+          html:
+            "<p><strong>Market Data &amp; ML Forecasts:</strong> Historical prices combine official AGMARKNET / data.gov.in / e-NAM references (when configured) and clearly marked demonstration sample series. Price and demand forecasts are analytical estimates and do not guarantee future mandi rates.</p>" +
+            "<p><strong>Payments &amp; Support Contact:</strong> Wallet top-ups marked Sandbox operate strictly in demonstration mode. Support details (<code>krishiseva012@gmail.com</code>, <code>1800123465</code>) are project-supplied contact channels and not an external government helpline.</p>",
+        },
+      };
 
   const entry = contentMap[kind] || contentMap.disclaimer;
   titleEl.innerHTML = entry.title;

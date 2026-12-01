@@ -8,10 +8,11 @@
   <title>{% block title %}AI-KrishiSeva{% endblock %}</title>
   <link rel="icon" type="image/jpeg" href="{% static 'img/krishiseva_logo.jpg' %}">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block head_i18n %}{% endblock %}
   {% block head_extra %}{% endblock %}
 </head>
 
-<body data-crops-static-url="{% static 'images/crops/' %}" data-default-crop-img="{% static 'img/krishiseva_logo.jpg' %}">
+<body data-crops-static-url="{% static 'images/crops/' %}" data-default-crop-img="{% static 'img/krishiseva_logo.jpg' %}" {% block body_extra_attrs %}{% endblock %}>
   <header class="topbar">
     <div class="topbar-inner">
       <a href="/" class="brand">
@@ -19,18 +20,19 @@
         <span>AI-KrishiSeva</span>
       </a>
       <div class="nav-actions">
+        {% block lang_switcher %}{% endblock %}
         {% block nav_links %}
           {% if request.user.is_authenticated %}
             <span class="pill {% if request.user.role == 'farmer' %}pill-green{% elif request.user.role == 'buyer' %}pill-amber{% else %}pill-indigo{% endif %}">
               {{ request.user.role|title }}: {{ request.user.full_name|default:request.user.username }}
             </span>
-            <a href="/{{ request.user.role }}/dashboard/" class="btn btn-primary btn-sm">My Dashboard</a>
-            <button type="button" class="btn btn-outline btn-sm" onclick="logoutUser('/')">Logout</button>
+            <a href="/{{ request.user.role }}/dashboard/" class="btn btn-primary btn-sm" data-i18n="nav.my_dashboard">My Dashboard</a>
+            <button type="button" class="btn btn-outline btn-sm" onclick="logoutUser('/')" data-i18n="nav.logout">Logout</button>
           {% else %}
-            <a href="/register/farmer/" class="btn btn-outline btn-sm">Register Free</a>
-            <a href="/login/farmer/" class="btn btn-primary btn-sm">Farmer Login</a>
-            <a href="/login/buyer/" class="btn btn-amber btn-sm">Buyer Login</a>
-            <a href="/login/admin/" class="btn btn-indigo btn-sm">Admin Login</a>
+            <a href="/register/farmer/" class="btn btn-outline btn-sm" data-i18n="nav.register_free">Register Free</a>
+            <a href="/login/farmer/" class="btn btn-primary btn-sm" data-i18n="nav.farmer_login">Farmer Login</a>
+            <a href="/login/buyer/" class="btn btn-amber btn-sm" data-i18n="nav.buyer_login">Buyer Login</a>
+            <a href="/login/admin/" class="btn btn-indigo btn-sm" data-i18n="nav.admin_login">Admin Login</a>
           {% endif %}
         {% endblock %}
       </div>
@@ -45,6 +47,7 @@
 
   <div id="toastContainer" class="toast-container"></div>
   <script src="{% static 'js/common.js' %}"></script>
+  {% block i18n_scripts %}{% endblock %}
   {% block scripts %}{% endblock %}
 </body>
 

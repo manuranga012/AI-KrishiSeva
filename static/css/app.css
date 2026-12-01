@@ -26,7 +26,7 @@ body {
   margin: 0;
   display: flex;
   flex-direction: column;
-  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Segoe UI", "Noto Sans Kannada", "Tunga", "Nirmala UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   background-color: var(--bg);
   background-image:
     linear-gradient(180deg, rgba(7, 15, 11, 0.56) 0%, rgba(10, 24, 15, 0.74) 100%),
@@ -548,6 +548,50 @@ th {
 .admin-crop-thumb.crop-thumb-placeholder {
   object-fit: contain;
   padding: 4px;
+}
+
+/* Bilingual Kannada / English UI Switcher & Typography */
+body.lang-kn {
+  font-family: "Noto Sans Kannada", "Tunga", "Nirmala UI", "Segoe UI", system-ui, sans-serif;
+}
+
+body.lang-kn .btn,
+body.lang-kn .tab-btn,
+body.lang-kn .pill {
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.lang-switcher-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(134, 239, 172, 0.38);
+  background: rgba(15, 36, 24, 0.85);
+}
+
+.lang-switcher-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #bbf7d0;
+}
+
+.lang-switcher-select {
+  background: transparent;
+  color: #ffffff;
+  border: none;
+  font-size: 0.84rem;
+  font-weight: 700;
+  padding: 3px 4px;
+  cursor: pointer;
+  outline: none;
+}
+
+.lang-switcher-select option {
+  background: #0f2418;
+  color: #f3f7f4;
 }
 
 .alert-banner {

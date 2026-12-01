@@ -1,14 +1,25 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Farmer Dashboard — AI-KrishiSeva{% endblock %}
 
+{% block head_i18n %}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Kannada:wght@400;600;700;800&display=swap">
+{% endblock %}
+
+{% block body_extra_attrs %}data-default-lang="{% if user.preferred_language == 'kn' %}kn{% else %}en{% endif %}"{% endblock %}
+
+{% block lang_switcher %}
+{% include "partials/lang_switcher.html" %}
+{% endblock %}
+
 {% block nav_links %}
-  <span class="pill pill-green">Farmer: {{ user.full_name|default:user.username }}</span>
-  <span class="pill pill-gray">Aadhaar: {{ user.masked_aadhaar }}</span>
-  <span class="pill pill-green"><span class="live-dot"></span> Live Bidding</span>
+  <span class="pill pill-green"><span data-i18n="nav.farmer_badge">Farmer</span>: {{ user.full_name|default:user.username }}</span>
+  <span class="pill pill-gray"><span data-i18n="nav.aadhaar_badge">Aadhaar</span>: {{ user.masked_aadhaar }}</span>
+  <span class="pill pill-green"><span class="live-dot"></span> <span data-i18n="nav.live_bidding">Live Bidding</span></span>
   <button type="button" id="notifBellBtn" class="btn btn-outline btn-sm">
-    Alerts <span id="notifBadge" class="pill pill-amber" style="display:none; padding:1px 7px;">0</span>
+    <span data-i18n="nav.alerts">Alerts</span> <span id="notifBadge" class="pill pill-amber" style="display:none; padding:1px 7px;">0</span>
   </button>
-  <button type="button" class="btn btn-outline btn-sm" onclick="logoutUser('/')">Logout</button>
+  <button type="button" class="btn btn-outline btn-sm" onclick="logoutUser('/')" data-i18n="nav.logout">Logout</button>
 {% endblock %}
 
 {% block content %}
@@ -16,23 +27,23 @@
   <!-- KPIs -->
   <div class="grid grid-4" style="margin-bottom: 18px;">
     <div class="kpi-card">
-      <div class="kpi-label">Active Listings</div>
+      <div class="kpi-label" data-i18n="kpi.active_listings">Active Listings</div>
       <div class="kpi-value" id="kpiListings">0</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Highest Live Bid</div>
+      <div class="kpi-label" data-i18n="kpi.highest_bid">Highest Live Bid</div>
       <div class="kpi-value" id="kpiHighestBid">₹0</div>
-      <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">Total Active Bids: <strong id="kpiTotalBids">0</strong></div>
+      <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;"><span data-i18n="kpi.total_active_bids">Total Active Bids:</span> <strong id="kpiTotalBids">0</strong></div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Withdrawable Earnings</div>
+      <div class="kpi-label" data-i18n="kpi.withdrawable">Withdrawable Earnings</div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px;">
         <div class="kpi-value" id="kpiEarnings" style="color:var(--emerald); margin-top:0;">₹0</div>
-        <button type="button" class="btn btn-primary btn-sm" onclick="openWithdrawTab()">Withdraw</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openWithdrawTab()" data-i18n="kpi.withdraw_btn">Withdraw</button>
       </div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Loyalty Points (Non-Cash)</div>
+      <div class="kpi-label" data-i18n="kpi.loyalty_points">Loyalty Points (Non-Cash)</div>
       <div class="kpi-value" id="kpiPoints">{{ user.reward_points_balance }}</div>
     </div>
   </div>
@@ -41,10 +52,10 @@
   <div class="card" style="margin-bottom: 18px; border-color: rgba(74, 222, 128, 0.45);">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <div>
-        <span class="pill pill-green">VOICE-FIRST ASSISTANT</span>
-        <strong style="margin-left:8px; font-size:1.05rem;">Speak in your own language — no typing needed</strong>
-        <div style="color:var(--muted); font-size:0.86rem; margin-top:4px;">
-          Say e.g. <em>"Sell 10 quintal tomato for 22000"</em>, <em>"Show market prices"</em>, <em>"Check my earnings"</em>, or tap a button below.
+        <span class="pill pill-green" data-i18n="voice.badge">VOICE-FIRST ASSISTANT</span>
+        <strong style="margin-left:8px; font-size:1.05rem;" data-i18n="voice.title">Speak in your own language — no typing needed</strong>
+        <div style="color:var(--muted); font-size:0.86rem; margin-top:4px;" data-i18n="voice.examples">
+          Say e.g. "Sell 10 quintal tomato for 22000", "Show market prices", "Check my earnings", or tap a button below.
         </div>
       </div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
@@ -55,18 +66,18 @@
             </option>
           {% endfor %}
         </select>
-        <button type="button" id="voiceBarMicBtn" class="btn btn-amber">🎤 Tap &amp; Speak</button>
-        <button type="button" id="voiceBarSummaryBtn" class="btn btn-primary">🔊 Read Summary</button>
-        <button type="button" id="voiceBarStopBtn" class="btn btn-danger" onclick="stopVoicePlayback(); showToast('Speaker stopped.', 'info');">🔇 Stop Speaker</button>
+        <button type="button" id="voiceBarMicBtn" class="btn btn-amber" data-i18n="voice.tap_speak">🎤 Tap &amp; Speak</button>
+        <button type="button" id="voiceBarSummaryBtn" class="btn btn-primary" data-i18n="voice.read_summary">🔊 Read Summary</button>
+        <button type="button" id="voiceBarStopBtn" class="btn btn-danger" onclick="stopVoicePlayback(); showToast(KrishiI18n.t('toast.speaker_stopped'), 'info');" data-i18n="voice.stop_speaker">🔇 Stop Speaker</button>
       </div>
     </div>
 
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
-      <button type="button" class="btn btn-outline btn-sm" onclick="startVoiceListingCapture()">🌾 Sell Crop by Voice</button>
-      <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('What is market price?', 'price_check')">📊 Hear Market Prices</button>
-      <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Check my earnings', 'earnings_check')">💰 Hear My Earnings</button>
-      <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Which bid should I accept?', 'bid_advice')">🤝 Hear Bid Advice</button>
-      <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Open equipment store', 'equipment_nav')">🛠️ Equipment &amp; Seeds</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="startVoiceListingCapture()" data-i18n="voice.btn_sell">🌾 Sell Crop by Voice</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('What is market price?', 'price_check')" data-i18n="voice.btn_prices">📊 Hear Market Prices</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Check my earnings', 'earnings_check')" data-i18n="voice.btn_earnings">💰 Hear My Earnings</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Which bid should I accept?', 'bid_advice')" data-i18n="voice.btn_bids">🤝 Hear Bid Advice</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Open equipment store', 'equipment_nav')" data-i18n="voice.btn_equip">🛠️ Equipment &amp; Seeds</button>
     </div>
 
     <div id="voiceBarFeedback" class="alert-banner alert-success" style="display:none; margin-top:12px; margin-bottom:0;">
@@ -77,12 +88,12 @@
 
   <!-- Tabs -->
   <div class="tab-bar">
-    <button class="tab-btn active" data-tab="tabListings">My Crops &amp; Live Bids</button>
-    <button class="tab-btn" data-tab="tabProfit">AI Profitability Analyzer</button>
-    <button class="tab-btn" data-tab="tabSales">Earnings, Withdraw &amp; Proofs</button>
-    <button class="tab-btn" data-tab="tabIntel">Market Intelligence (ML)</button>
-    <button class="tab-btn" data-tab="tabAI">Multilingual AI &amp; Voice</button>
-    <button class="tab-btn" data-tab="tabEquipment">Rewards &amp; Equipment Store</button>
+    <button class="tab-btn active" data-tab="tabListings" data-i18n="tab.listings">My Crops &amp; Live Bids</button>
+    <button class="tab-btn" data-tab="tabProfit" data-i18n="tab.profit">AI Profitability Analyzer</button>
+    <button class="tab-btn" data-tab="tabSales" data-i18n="tab.sales">Earnings, Withdraw &amp; Proofs</button>
+    <button class="tab-btn" data-tab="tabIntel" data-i18n="tab.intel">Market Intelligence (ML)</button>
+    <button class="tab-btn" data-tab="tabAI" data-i18n="tab.ai">Multilingual AI &amp; Voice</button>
+    <button class="tab-btn" data-tab="tabEquipment" data-i18n="tab.equipment">Rewards &amp; Equipment Store</button>
   </div>
 
   <!-- TAB 1: My Crops & Live Bids -->
@@ -90,107 +101,107 @@
     <div class="grid grid-2" style="align-items:start;">
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 style="margin:0; font-size:1.25rem;">List New Crop (Free)</h2>
+          <h2 style="margin:0; font-size:1.25rem;" data-i18n="crop.form_heading">List New Crop (Free)</h2>
           <div style="display:flex; gap:8px; align-items:center;">
-            <button type="button" id="voiceFillListingBtn" class="btn btn-amber btn-sm" onclick="startVoiceListingCapture()">🎤 Fill by Voice</button>
-            <span class="pill pill-green">+25 Points</span>
+            <button type="button" id="voiceFillListingBtn" class="btn btn-amber btn-sm" onclick="startVoiceListingCapture()" data-i18n="crop.fill_voice">🎤 Fill by Voice</button>
+            <span class="pill pill-green" data-i18n="crop.points_pill">+25 Points</span>
           </div>
         </div>
-        <p style="color:var(--muted); font-size:0.88rem;">Zero listing fee. Speak your crop, quantity &amp; price or fill below.</p>
+        <p style="color:var(--muted); font-size:0.88rem;" data-i18n="crop.form_sub">Zero listing fee. Speak your crop, quantity &amp; price or fill below.</p>
         <div id="voiceListingBanner" class="alert-banner alert-warn" style="display:none;"></div>
         <form id="createListingForm">
           <div class="grid grid-2">
             <div class="form-group">
-              <label class="form-label" for="farmerCatSelect">Crop Category *</label>
+              <label class="form-label" for="farmerCatSelect" data-i18n="crop.cat_label">Crop Category *</label>
               <select id="farmerCatSelect" name="category" class="form-control" onchange="onFarmerCategoryChange()">
                 <option value="VEGETABLES">VEGETABLES</option>
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="farmerSubcatSelect">Select Crop (Subcategory)</label>
+              <label class="form-label" for="farmerSubcatSelect" data-i18n="crop.subcat_label">Select Crop (Subcategory)</label>
               <select id="farmerSubcatSelect" class="form-control" onchange="onFarmerSubcategoryPick()">
-                <option value="">-- Choose crop or type below --</option>
+                <option value="" data-i18n="crop.subcat_placeholder">-- Choose crop or type below --</option>
               </select>
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label" for="farmerCropNameInput">Crop Name *</label>
-            <input id="farmerCropNameInput" name="crop_name" class="form-control" placeholder="e.g., Copra, Ragi, Tomato" required>
+            <label class="form-label" for="farmerCropNameInput" data-i18n="crop.name_label">Crop Name *</label>
+            <input id="farmerCropNameInput" name="crop_name" class="form-control" placeholder="e.g., Copra, Ragi, Tomato" data-i18n-placeholder="crop.name_ph" required>
           </div>
           <div class="grid grid-3">
             <div class="form-group">
-              <label class="form-label">Quantity *</label>
+              <label class="form-label" data-i18n="crop.qty_label">Quantity *</label>
               <input name="quantity" type="number" step="0.1" min="0.5" class="form-control" placeholder="10" required>
             </div>
             <div class="form-group">
-              <label class="form-label">Unit</label>
+              <label class="form-label" data-i18n="crop.unit_label">Unit</label>
               <select name="unit" class="form-control">
-                <option value="Quintal">Quintal</option>
-                <option value="Kg">Kg</option>
-                <option value="Ton">Ton</option>
+                <option value="Quintal">Quintal / ಕ್ವಿಂಟಾಲ್</option>
+                <option value="Kg">Kg / ಕೆಜಿ</option>
+                <option value="Ton">Ton / ಟನ್</option>
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">Quality Grade</label>
+              <label class="form-label" data-i18n="crop.grade_label">Quality Grade</label>
               <select name="quality_grade" class="form-control">
-                <option value="A">Grade A – Premium Quality</option>
-                <option value="B">Grade B – Standard Quality</option>
-                <option value="C">Grade C – Economy Quality</option>
+                <option value="A" data-i18n="crop.grade_a">Grade A – Premium Quality</option>
+                <option value="B" data-i18n="crop.grade_b">Grade B – Standard Quality</option>
+                <option value="C" data-i18n="crop.grade_c">Grade C – Economy Quality</option>
               </select>
-              <small style="color:var(--muted); font-size:0.74rem;">Self-declared platform tiers (not official AGMARK certification).</small>
+              <small style="color:var(--muted); font-size:0.74rem;" data-i18n="crop.grade_note">Self-declared platform tiers (not official AGMARK certification).</small>
             </div>
           </div>
           <div class="grid grid-2">
             <div class="form-group">
-              <label class="form-label">Minimum Reserve Price (₹ Total Lot) *</label>
+              <label class="form-label" data-i18n="crop.min_price_label">Minimum Reserve Price (₹ Total Lot) *</label>
               <input name="min_price" type="number" step="1" min="100" class="form-control" placeholder="22000" required>
             </div>
             <div class="form-group">
-              <label class="form-label">Mandi / Village Location *</label>
+              <label class="form-label" data-i18n="crop.location_label">Mandi / Village Location *</label>
               <input name="location" class="form-control" value="{{ user.location|default:'Shivamogga, Karnataka' }}" required>
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Crop Photo (optional)</label>
+            <label class="form-label" data-i18n="crop.photo_label">Crop Photo (optional)</label>
             <input name="photo" type="file" accept="image/*" class="form-control">
           </div>
           <div class="form-group">
-            <label class="form-label">Notes / Harvest Details</label>
-            <textarea name="description" rows="2" class="form-control" placeholder="Freshly harvested, farm-sorted lot."></textarea>
+            <label class="form-label" data-i18n="crop.notes_label">Notes / Harvest Details</label>
+            <textarea name="description" rows="2" class="form-control" placeholder="Freshly harvested, farm-sorted lot." data-i18n-placeholder="crop.notes_ph"></textarea>
           </div>
-          <button type="submit" class="btn btn-primary" style="width:100%;">Publish Crop for Live Bidding</button>
+          <button type="submit" class="btn btn-primary" style="width:100%;" data-i18n="crop.publish_btn">Publish Crop for Live Bidding</button>
         </form>
       </div>
 
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
-          <h2 style="margin:0; font-size:1.25rem;">Live Bidding Room</h2>
+          <h2 style="margin:0; font-size:1.25rem;" data-i18n="crop.bidding_room">Live Bidding Room</h2>
           <div style="display:flex; gap:8px; align-items:center;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Which bid should I accept?', 'bid_advice')">🔊 Listen Advice</button>
-            <span class="pill pill-green" id="liveBidBadge">Waiting for bids</span>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Which bid should I accept?', 'bid_advice')" data-i18n="crop.listen_advice">🔊 Listen Advice</button>
+            <span class="pill pill-green" id="liveBidBadge" data-i18n="crop.waiting_bids">Waiting for bids</span>
           </div>
         </div>
-        <div id="farmerBidsPanel" style="color:var(--muted);">Select any listing below to inspect & accept/reject bids in real time.</div>
+        <div id="farmerBidsPanel" style="color:var(--muted);" data-i18n="crop.select_listing_prompt">Select any listing below to inspect & accept/reject bids in real time.</div>
       </div>
     </div>
 
     <div class="card" style="margin-top:18px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-        <h2 style="margin:0; font-size:1.25rem;">My Crop Listings</h2>
+        <h2 style="margin:0; font-size:1.25rem;" data-i18n="crop.my_listings">My Crop Listings</h2>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <input id="farmerListSearch" class="form-control" style="width:170px; padding:6px 10px;" placeholder="Filter crop / location..." oninput="renderFarmerListingsGrid()">
+          <input id="farmerListSearch" class="form-control" style="width:170px; padding:6px 10px;" placeholder="Filter crop / location..." data-i18n-placeholder="crop.filter_ph" oninput="renderFarmerListingsGrid()">
           <select id="farmerListStatus" class="form-control" style="width:auto; padding:6px 10px;" onchange="renderFarmerListingsGrid()">
-            <option value="">All Statuses</option>
-            <option value="open">Open Only</option>
-            <option value="accepted">Bid Accepted</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
+            <option value="" data-i18n="crop.status_all">All Statuses</option>
+            <option value="open" data-i18n="crop.status_open">Open Only</option>
+            <option value="accepted" data-i18n="crop.status_accepted">Bid Accepted</option>
+            <option value="completed" data-i18n="crop.status_completed">Completed</option>
+            <option value="cancelled" data-i18n="crop.status_cancelled">Cancelled</option>
           </select>
           <select id="farmerListSort" class="form-control" style="width:auto; padding:6px 10px;" onchange="renderFarmerListingsGrid()">
-            <option value="newest">Newest First</option>
-            <option value="highest_bid">Highest Bid</option>
-            <option value="most_bids">Most Bids</option>
-            <option value="crop_name">Crop Name (A-Z)</option>
+            <option value="newest" data-i18n="crop.sort_newest">Newest First</option>
+            <option value="highest_bid" data-i18n="crop.sort_highest">Highest Bid</option>
+            <option value="most_bids" data-i18n="crop.sort_most_bids">Most Bids</option>
+            <option value="crop_name" data-i18n="crop.sort_name">Crop Name (A-Z)</option>
           </select>
         </div>
       </div>
@@ -201,73 +212,73 @@
   <!-- TAB 2: Earnings, Withdraw Amount & UTR Payment Proofs -->
   <div id="tabSales" class="tab-panel">
     <div class="grid grid-4" style="margin-bottom: 16px;">
-      <div class="kpi-card"><div class="kpi-label">Total Verified Sales</div><div class="kpi-value" id="earnVerifiedTotal">₹0</div></div>
-      <div class="kpi-card"><div class="kpi-label">Pending Admin Audit</div><div class="kpi-value" style="color:var(--amber);" id="earnPendingTotal">₹0</div></div>
-      <div class="kpi-card"><div class="kpi-label">Total Withdrawn</div><div class="kpi-value" id="earnWithdrawnTotal">₹0</div></div>
-      <div class="kpi-card"><div class="kpi-label">Available to Withdraw</div><div class="kpi-value" style="color:var(--emerald);" id="earnAvailable">₹0</div></div>
+      <div class="kpi-card"><div class="kpi-label" data-i18n="sales.verified_total">Total Verified Sales</div><div class="kpi-value" id="earnVerifiedTotal">₹0</div></div>
+      <div class="kpi-card"><div class="kpi-label" data-i18n="sales.pending_audit">Pending Admin Audit</div><div class="kpi-value" style="color:var(--amber);" id="earnPendingTotal">₹0</div></div>
+      <div class="kpi-card"><div class="kpi-label" data-i18n="sales.withdrawn_total">Total Withdrawn</div><div class="kpi-value" id="earnWithdrawnTotal">₹0</div></div>
+      <div class="kpi-card"><div class="kpi-label" data-i18n="sales.available_withdraw">Available to Withdraw</div><div class="kpi-value" style="color:var(--emerald);" id="earnAvailable">₹0</div></div>
     </div>
 
     <div class="grid grid-2" style="align-items:start; margin-bottom:18px;">
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <h2 style="margin:0; font-size:1.25rem;">Withdraw Crop Earnings</h2>
+          <h2 style="margin:0; font-size:1.25rem;" data-i18n="sales.withdraw_heading">Withdraw Crop Earnings</h2>
           <div style="display:flex; gap:8px; align-items:center;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Check my earnings', 'earnings_check')">🔊 Listen</button>
-            <span class="pill pill-green">0% Fee Payout</span>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runVoiceBarCommand('Check my earnings', 'earnings_check')" data-i18n="sales.listen">🔊 Listen</button>
+            <span class="pill pill-green" data-i18n="sales.zero_fee">0% Fee Payout</span>
           </div>
         </div>
-        <p style="color:var(--muted); font-size:0.88rem;">
+        <p style="color:var(--muted); font-size:0.88rem;" data-i18n="sales.withdraw_desc">
           Withdraw verified crop sale proceeds directly to your UPI ID or Bank Account. (Loyalty points remain non-cash rewards for equipment discounts.)
         </p>
         <form id="withdrawForm">
           <div class="form-group">
-            <label class="form-label">Withdraw Amount (₹) *</label>
+            <label class="form-label" data-i18n="sales.withdraw_amt_label">Withdraw Amount (₹) *</label>
             <input id="withdrawAmount" type="number" step="1" min="100" class="form-control" placeholder="e.g., 5000" required>
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
               <button type="button" class="btn btn-outline btn-sm" onclick="setWithdrawAmt(1000)">₹1,000</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="setWithdrawAmt(5000)">₹5,000</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="setWithdrawMax()">Withdraw All</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setWithdrawMax()" data-i18n="sales.withdraw_all">Withdraw All</button>
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Payout Method *</label>
+            <label class="form-label" data-i18n="sales.payout_method">Payout Method *</label>
             <select id="withdrawMethod" class="form-control" onchange="toggleWithdrawFields()">
-              <option value="upi">UPI Instant Transfer</option>
-              <option value="bank_transfer">Bank Account (IMPS / NEFT)</option>
+              <option value="upi" data-i18n="sales.method_upi">UPI Instant Transfer</option>
+              <option value="bank_transfer" data-i18n="sales.method_bank">Bank Account (IMPS / NEFT)</option>
             </select>
           </div>
           <div id="withdrawUpiFields">
             <div class="form-group">
-              <label class="form-label">UPI ID *</label>
+              <label class="form-label" data-i18n="sales.upi_label">UPI ID *</label>
               <input id="withdrawUpiId" class="form-control" placeholder="e.g., ramesh@upi">
             </div>
           </div>
           <div id="withdrawBankFields" style="display:none;">
             <div class="form-group">
-              <label class="form-label">Account Holder Name *</label>
+              <label class="form-label" data-i18n="sales.holder_label">Account Holder Name *</label>
               <input id="withdrawHolder" class="form-control" value="{{ user.full_name|default:user.username }}">
             </div>
             <div class="grid grid-2">
               <div class="form-group">
-                <label class="form-label">Bank Account Number *</label>
+                <label class="form-label" data-i18n="sales.acc_label">Bank Account Number *</label>
                 <input id="withdrawAccount" class="form-control" placeholder="9-18 digits">
               </div>
               <div class="form-group">
-                <label class="form-label">IFSC Code *</label>
+                <label class="form-label" data-i18n="sales.ifsc_label">IFSC Code *</label>
                 <input id="withdrawIfsc" class="form-control" placeholder="e.g., SBIN0001234">
               </div>
             </div>
           </div>
-          <button type="submit" class="btn btn-primary" style="width:100%;">Withdraw Amount</button>
+          <button type="submit" class="btn btn-primary" style="width:100%;" data-i18n="sales.withdraw_submit">Withdraw Amount</button>
         </form>
       </div>
 
       <div class="card">
-        <h2 style="margin-top:0; font-size:1.25rem;">Withdrawal History</h2>
+        <h2 style="margin-top:0; font-size:1.25rem;" data-i18n="sales.withdraw_history">Withdrawal History</h2>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Reference</th><th>Destination</th><th>Amount</th><th>Status</th><th>Date</th></tr>
+              <tr><th data-i18n="sales.th_ref">Reference</th><th data-i18n="sales.th_dest">Destination</th><th data-i18n="sales.th_amount">Amount</th><th data-i18n="sales.th_status">Status</th><th data-i18n="sales.th_date">Date</th></tr>
             </thead>
             <tbody id="withdrawHistoryBody"></tbody>
           </table>
@@ -277,28 +288,28 @@
 
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <h2 style="margin:0;">Sales Transactions &amp; Automated Invoices</h2>
+        <h2 style="margin:0;" data-i18n="sales.tx_heading">Sales Transactions &amp; Automated Invoices</h2>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           <select id="farmerTxFilter" class="form-control" style="width:auto; padding:6px 10px;" onchange="renderFarmerTxTable()">
-            <option value="">All Deals</option>
-            <option value="awaiting_proof">Accepted (Awaiting Proof)</option>
-            <option value="proof_submitted">Proof Submitted (Pending Audit)</option>
-            <option value="verified">Completed &amp; Verified</option>
-            <option value="rejected">Proof Rejected</option>
+            <option value="" data-i18n="sales.deals_all">All Deals</option>
+            <option value="awaiting_proof" data-i18n="sales.deals_awaiting">Accepted (Awaiting Proof)</option>
+            <option value="proof_submitted" data-i18n="sales.deals_submitted">Proof Submitted (Pending Audit)</option>
+            <option value="verified" data-i18n="sales.deals_verified">Completed &amp; Verified</option>
+            <option value="rejected" data-i18n="sales.deals_rejected">Proof Rejected</option>
           </select>
-          <a href="/api/reports/transactions/?report_type=trades&format=csv" class="btn btn-outline btn-sm">Export Sales Report (CSV)</a>
-          <a href="/api/reports/transactions/?report_type=withdrawals&format=csv" class="btn btn-outline btn-sm">Export Withdrawals (CSV)</a>
+          <a href="/api/reports/transactions/?report_type=trades&format=csv" class="btn btn-outline btn-sm" data-i18n="sales.export_sales">Export Sales Report (CSV)</a>
+          <a href="/api/reports/transactions/?report_type=withdrawals&format=csv" class="btn btn-outline btn-sm" data-i18n="sales.export_withdrawals">Export Withdrawals (CSV)</a>
         </div>
       </div>
       <div id="farmerTxSummaryPills" style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0;"></div>
-      <p style="color:var(--muted); font-size:0.9rem;">
+      <p style="color:var(--muted); font-size:0.9rem;" data-i18n="sales.tx_desc">
         After you accept a bid, the buyer uploads their Payment Screenshot &amp; UTR Number for Admin verification. Open any deal's printable Invoice or download CSV reports anytime.
       </p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Receipt</th><th>Crop</th><th>Buyer</th><th>Amount</th><th>Method</th><th>UTR Number</th><th>Screenshot</th><th>Status</th><th>Invoice</th>
+              <th data-i18n="sales.th_receipt">Receipt</th><th data-i18n="sales.th_crop">Crop</th><th data-i18n="sales.th_buyer">Buyer</th><th data-i18n="sales.th_amount">Amount</th><th data-i18n="sales.th_method">Method</th><th data-i18n="sales.th_utr">UTR Number</th><th data-i18n="sales.th_screenshot">Screenshot</th><th data-i18n="sales.th_status">Status</th><th data-i18n="sales.th_invoice">Invoice</th>
             </tr>
           </thead>
           <tbody id="farmerTxBody"></tbody>
@@ -312,60 +323,60 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
         <div>
-          <h2 style="margin:0;">AGMARKNET Live Market Intelligence &amp; Forecasting</h2>
-          <small style="color:var(--muted);">Observed prices strictly separated by mode; predictions disabled when history &lt; 5 records.</small>
+          <h2 style="margin:0;" data-i18n="intel.heading">AGMARKNET Live Market Intelligence &amp; Forecasting</h2>
+          <small style="color:var(--muted);" data-i18n="intel.sub">Observed prices strictly separated by mode; predictions disabled when history &lt; 5 records.</small>
         </div>
         <span id="intelDataBadge" class="pill pill-amber">DEMO DATA</span>
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; margin-bottom:16px;">
         <div>
-          <label class="form-label">Data Mode</label>
+          <label class="form-label" data-i18n="intel.mode_label">Data Mode</label>
           <select id="intelMode" class="form-control">
-            <option value="auto">Auto (Live if synced)</option>
-            <option value="live">Live AGMARKNET Only</option>
-            <option value="demo">Demo Sample Data</option>
+            <option value="auto" data-i18n="intel.mode_auto">Auto (Live if synced)</option>
+            <option value="live" data-i18n="intel.mode_live">Live AGMARKNET Only</option>
+            <option value="demo" data-i18n="intel.mode_demo">Demo Sample Data</option>
           </select>
         </div>
         <div>
-          <label class="form-label">Crop</label>
+          <label class="form-label" data-i18n="intel.crop_label">Crop</label>
           <select id="intelCrop" class="form-control" style="min-width:160px;"></select>
         </div>
         <div>
-          <label class="form-label">State</label>
-          <select id="intelState" class="form-control" style="min-width:130px;"><option value="">All States</option></select>
+          <label class="form-label" data-i18n="intel.state_label">State</label>
+          <select id="intelState" class="form-control" style="min-width:130px;"><option value="" data-i18n="intel.all_states">All States</option></select>
         </div>
         <div>
-          <label class="form-label">District</label>
-          <select id="intelDistrict" class="form-control" style="min-width:130px;"><option value="">All Districts</option></select>
+          <label class="form-label" data-i18n="intel.district_label">District</label>
+          <select id="intelDistrict" class="form-control" style="min-width:130px;"><option value="" data-i18n="intel.all_districts">All Districts</option></select>
         </div>
         <div>
-          <label class="form-label">Market (Mandi)</label>
-          <select id="intelMandi" class="form-control" style="min-width:150px;"><option value="">All Markets</option></select>
+          <label class="form-label" data-i18n="intel.market_label">Market (Mandi)</label>
+          <select id="intelMandi" class="form-control" style="min-width:150px;"><option value="" data-i18n="intel.all_markets">All Markets</option></select>
         </div>
         <div>
-          <label class="form-label">Grade</label>
+          <label class="form-label" data-i18n="intel.grade_label">Grade</label>
           <select id="intelGrade" class="form-control">
-            <option value="A">Grade A</option>
-            <option value="B">Grade B</option>
-            <option value="C">Grade C</option>
+            <option value="A" data-i18n="crop.grade_a">Grade A – Premium Quality</option>
+            <option value="B" data-i18n="crop.grade_b">Grade B – Standard Quality</option>
+            <option value="C" data-i18n="crop.grade_c">Grade C – Economy Quality</option>
           </select>
         </div>
-        <button id="loadIntelBtn" class="btn btn-primary">Apply &amp; Forecast</button>
+        <button id="loadIntelBtn" class="btn btn-primary" data-i18n="intel.apply_btn">Apply &amp; Forecast</button>
       </div>
       <div id="intelSummary" class="grid grid-4" style="margin-bottom:14px;"></div>
       <div id="intelMetaNote" class="alert-banner alert-info" style="font-size:0.86rem;"></div>
       <div class="grid grid-2">
         <div class="card" style="box-shadow:none;">
-          <h3 style="margin-top:0;">Observed Price History vs. ML Estimate</h3>
+          <h3 style="margin-top:0;" data-i18n="intel.chart_heading">Observed Price History vs. ML Estimate</h3>
           <div id="intelChart"></div>
         </div>
         <div class="card" style="box-shadow:none;">
-          <h3 style="margin-top:0;">Cross-Mandi Price Comparison</h3>
+          <h3 style="margin-top:0;" data-i18n="intel.comp_heading">Cross-Mandi Price Comparison</h3>
           <div id="intelMandis"></div>
         </div>
       </div>
       <div class="card" style="box-shadow:none; margin-top:14px;">
-        <h3 style="margin-top:0;">Observed Market Price Records</h3>
+        <h3 style="margin-top:0;" data-i18n="intel.records_heading">Observed Market Price Records</h3>
         <div id="intelRecordsTable"></div>
       </div>
       <div id="intelRecommendations"></div>
@@ -378,78 +389,78 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
         <div>
-          <span class="pill pill-green">AI FARMER PROFITABILITY ANALYZER</span>
-          <h2 style="margin:6px 0 4px;">Traditional Mandi vs Direct Buyer Net Profit Comparison</h2>
-          <p style="color:var(--muted); margin:0; font-size:0.9rem;">
+          <span class="pill pill-green" data-i18n="prof.badge">AI FARMER PROFITABILITY ANALYZER</span>
+          <h2 style="margin:6px 0 4px;" data-i18n="prof.heading">Traditional Mandi vs Direct Buyer Net Profit Comparison</h2>
+          <p style="color:var(--muted); margin:0; font-size:0.9rem;" data-i18n="prof.sub">
             Connect an active crop listing or enter estimated mandi &amp; expense values to see your true net earnings.
           </p>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="speakProfitabilitySummary()">🔊 Listen Profit Summary</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="speakProfitabilitySummary()" data-i18n="prof.listen">🔊 Listen Profit Summary</button>
       </div>
 
       <div class="grid grid-2" style="align-items:start;">
         <div class="card" style="box-shadow:none;">
           <div class="form-group">
-            <label class="form-label">Auto-Fill from My Crop Listing (Actual Platform Data)</label>
+            <label class="form-label" data-i18n="prof.autofill_label">Auto-Fill from My Crop Listing (Actual Platform Data)</label>
             <div style="display:flex; gap:8px;">
               <select id="profListingSelect" class="form-control">
-                <option value="">-- Enter values manually --</option>
+                <option value="" data-i18n="prof.manual_opt">-- Enter values manually --</option>
               </select>
-              <button type="button" class="btn btn-outline btn-sm" onclick="prefillProfitFromListing()">Load</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="prefillProfitFromListing()" data-i18n="prof.load_btn">Load</button>
             </div>
           </div>
 
           <form id="profitForm">
             <div class="grid grid-2">
               <div class="form-group">
-                <label class="form-label">Crop Name *</label>
+                <label class="form-label" data-i18n="prof.crop_label">Crop Name *</label>
                 <input id="profCrop" class="form-control" value="Tomato" required>
               </div>
               <div class="form-group">
-                <label class="form-label">Quantity (Quintals) *</label>
+                <label class="form-label" data-i18n="prof.qty_label">Quantity (Quintals) *</label>
                 <input id="profQty" type="number" step="0.1" min="0.1" class="form-control" value="10" required>
               </div>
             </div>
             <div class="grid grid-2">
               <div class="form-group">
-                <label class="form-label">Expected Mandi Price (₹/qtl) * <small id="profMandiSource" style="color:var(--muted);">(Estimated)</small></label>
+                <label class="form-label"><span data-i18n="prof.mandi_price">Expected Mandi Price (₹/qtl) *</span> <small id="profMandiSource" style="color:var(--muted);" data-i18n="prof.estimated">(Estimated)</small></label>
                 <input id="profMandiPrice" type="number" step="1" min="0" class="form-control" value="2000" required>
               </div>
               <div class="form-group">
-                <label class="form-label">Highest Direct Buyer Bid (₹/qtl) * <small id="profBidSource" style="color:var(--muted);">(Estimated)</small></label>
+                <label class="form-label"><span data-i18n="prof.direct_bid">Highest Direct Buyer Bid (₹/qtl) *</span> <small id="profBidSource" style="color:var(--muted);" data-i18n="prof.estimated">(Estimated)</small></label>
                 <input id="profDirectBid" type="number" step="1" min="0" class="form-control" value="2350" required>
               </div>
             </div>
             <div class="grid grid-2">
               <div class="form-group">
-                <label class="form-label">Mandi Transportation Expenses (₹)</label>
+                <label class="form-label" data-i18n="prof.transport">Mandi Transportation Expenses (₹)</label>
                 <input id="profTransport" type="number" step="1" min="0" class="form-control" value="1200">
               </div>
               <div class="form-group">
-                <label class="form-label">Loading &amp; Unloading Charges (₹)</label>
+                <label class="form-label" data-i18n="prof.loading">Loading &amp; Unloading Charges (₹)</label>
                 <input id="profLoading" type="number" step="1" min="0" class="form-control" value="500">
               </div>
             </div>
             <div class="grid grid-2">
               <div class="form-group">
-                <label class="form-label">Other Mandi Selling Expenses (₹)</label>
+                <label class="form-label" data-i18n="prof.other">Other Mandi Selling Expenses (₹)</label>
                 <input id="profOther" type="number" step="1" min="0" class="form-control" value="300">
               </div>
               <div class="form-group">
-                <label class="form-label">Mandi Commission / Middleman Fee (₹)</label>
+                <label class="form-label" data-i18n="prof.commission">Mandi Commission / Middleman Fee (₹)</label>
                 <input id="profCommission" type="number" step="1" min="0" class="form-control" value="1200">
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label">Direct Selling Expenses (₹) <small style="color:var(--muted);">(e.g., farm-gate packing; platform fee is ₹0)</small></label>
+              <label class="form-label"><span data-i18n="prof.direct_exp">Direct Selling Expenses (₹)</span> <small style="color:var(--muted);" data-i18n="prof.direct_exp_hint">(e.g., farm-gate packing; platform fee is ₹0)</small></label>
               <input id="profDirectExp" type="number" step="1" min="0" class="form-control" value="300">
             </div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Calculate Net Profitability</button>
+            <button type="submit" class="btn btn-primary" style="width:100%;" data-i18n="prof.calc_btn">Calculate Net Profitability</button>
           </form>
         </div>
 
         <div class="card" style="box-shadow:none;">
-          <h3 style="margin-top:0;">Side-by-Side Net Earnings Comparison</h3>
+          <h3 style="margin-top:0;" data-i18n="prof.result_heading">Side-by-Side Net Earnings Comparison</h3>
           <div id="profResultSummary"></div>
           <div id="profComparisonBars" style="margin-top:14px;"></div>
           <div id="profExplanation" class="alert-banner alert-info" style="margin-top:14px; margin-bottom:0;"></div>
@@ -463,8 +474,8 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
         <div>
-          <h2 style="margin:0;">AI-KrishiSeva Multilingual AI & Voice Assistant</h2>
-          <small style="color:var(--muted);">Supports 22 Scheduled Indian Languages architecture (English, Hindi, Kannada active end-to-end).</small>
+          <h2 style="margin:0;" data-i18n="ai.heading">AI-KrishiSeva Multilingual AI &amp; Voice Assistant</h2>
+          <small style="color:var(--muted);" data-i18n="ai.sub">Supports 22 Scheduled Indian Languages architecture (English, Hindi, Kannada active end-to-end).</small>
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
           <select id="farmerAiLang" class="form-control" style="width:auto;">
@@ -475,48 +486,48 @@
             {% endfor %}
           </select>
           <label style="font-size:0.86rem; display:flex; align-items:center; gap:5px;">
-            <input type="checkbox" id="farmerAiSpeakToggle" checked> Voice Reply
+            <input type="checkbox" id="farmerAiSpeakToggle" checked> <span data-i18n="ai.voice_reply">Voice Reply</span>
           </label>
         </div>
       </div>
 
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಅರಸೀಕೆರೆ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿ ಬೆಲೆ ಎಷ್ಟು?">ಅರಸೀಕೆರೆ ಕೊಬ್ಬರಿ ಬೆಲೆ?</button>
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಯಾವ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿಗೆ ಹೆಚ್ಚು ಬೆಲೆ ಇದೆ?">ಹೆಚ್ಚು ಕೊಬ್ಬರಿ ಬೆಲೆ ಮಂಡಿ?</button>
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಮುಂದಿನ ವಾರ ಕೊಬ್ಬರಿ ಬೆಲೆ ಏರಿಕೆಯಾಗುತ್ತದೆಯೇ?">ಮುಂದಿನ ವಾರ ಕೊಬ್ಬರಿ?</button>
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="Compare copra prices in Arsikere and Tiptur.">Compare Arsikere vs Tiptur</button>
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="What is the expected Ragi price next week?">Expected Ragi Price?</button>
-        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="Which bid should I accept on my crop?">Bid Advice</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಅರಸೀಕೆರೆ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿ ಬೆಲೆ ಎಷ್ಟು?" data-i18n="ai.q1">ಅರಸೀಕೆರೆ ಕೊಬ್ಬರಿ ಬೆಲೆ?</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಯಾವ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಬ್ಬರಿಗೆ ಹೆಚ್ಚು ಬೆಲೆ ಇದೆ?" data-i18n="ai.q2">ಹೆಚ್ಚು ಕೊಬ್ಬರಿ ಬೆಲೆ ಮಂಡಿ?</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="ಮುಂದಿನ ವಾರ ಕೊಬ್ಬರಿ ಬೆಲೆ ಏರಿಕೆಯಾಗುತ್ತದೆಯೇ?" data-i18n="ai.q3">ಮುಂದಿನ ವಾರ ಕೊಬ್ಬರಿ?</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="Compare copra prices in Arsikere and Tiptur." data-i18n-prompt="ai.q4" data-en-prompt="Compare copra prices in Arsikere and Tiptur." data-kn-prompt="ಅರಸೀಕೆರೆ ಮತ್ತು ತಿಪಟೂರು ಕೊಬ್ಬರಿ ಬೆಲೆ ಹೋಲಿಸಿ.">Compare Arsikere vs Tiptur</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="What is the expected Ragi price next week?" data-i18n-prompt="ai.q5" data-en-prompt="What is the expected Ragi price next week?" data-kn-prompt="ಮುಂದಿನ ವಾರ ರಾಗಿ ಬೆಲೆ ಹೇಗಿರಬಹುದು?">Expected Ragi Price?</button>
+        <button class="btn btn-outline btn-sm" data-ai-prompt-farmerAi="Which bid should I accept on my crop?" data-i18n-prompt="ai.q6" data-en-prompt="Which bid should I accept on my crop?" data-kn-prompt="ನನ್ನ ಬೆಳೆಗೆ ಯಾವ ಬಿಡ್ ಒಪ್ಪಿಕೊಳ್ಳಬೇಕು?">Bid Advice</button>
       </div>
 
       <div id="farmerAiChatLog" class="chat-log"></div>
       <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
-        <input id="farmerAiInput" class="form-control" style="flex:1; min-width:220px;" placeholder="Ask about prices, bids, mandis, or rewards...">
-        <button id="farmerAiMicBtn" type="button" class="btn btn-amber">Voice Mic</button>
-        <button id="farmerAiStopSpeakBtn" type="button" class="btn btn-danger">Stop Speaker</button>
-        <button id="farmerAiSendBtn" type="button" class="btn btn-primary">Send</button>
+        <input id="farmerAiInput" class="form-control" style="flex:1; min-width:220px;" placeholder="Ask about prices, bids, mandis, or rewards..." data-i18n-placeholder="ai.input_ph">
+        <button id="farmerAiMicBtn" type="button" class="btn btn-amber" data-i18n="ai.voice_mic">Voice Mic</button>
+        <button id="farmerAiStopSpeakBtn" type="button" class="btn btn-danger" data-i18n="ai.stop_speak">Stop Speaker</button>
+        <button id="farmerAiSendBtn" type="button" class="btn btn-primary" data-i18n="ai.send">Send</button>
       </div>
     </div>
   </div>
 
   <!-- TAB 5: Rewards & Equipment -->
   <div id="tabEquipment" class="tab-panel">
-    <div class="alert-banner alert-info">
-      <strong>Exclusive Equipment Discounts + Loyalty Points:</strong> Verified farmers get <strong>Company Sponsor Discounts + Exclusive Member Discounts</strong> on seeds, fertilizers, and tools, plus extra savings by redeeming non-cash loyalty points.
+    <div class="alert-banner alert-info" data-i18n="eq.banner">
+      Exclusive Equipment Discounts + Loyalty Points: Verified farmers get Company Sponsor Discounts + Exclusive Member Discounts on seeds, fertilizers, and tools, plus extra savings by redeeming non-cash loyalty points.
     </div>
 
     <div class="card" style="margin-bottom:18px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-        <h2 style="margin:0;">Agricultural Equipment Marketplace (Exclusive Deals)</h2>
+        <h2 style="margin:0;" data-i18n="eq.heading">Agricultural Equipment Marketplace (Exclusive Deals)</h2>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <input id="equipSearchInput" class="form-control" style="width:200px; padding:7px 10px;" placeholder="Search seeds, tools...">
+          <input id="equipSearchInput" class="form-control" style="width:200px; padding:7px 10px;" placeholder="Search seeds, tools..." data-i18n-placeholder="eq.search_ph">
           <select id="equipCatFilter" class="form-control" style="width:auto; padding:7px 10px;">
-            <option value="">All Categories</option>
-            <option value="seeds">Seeds</option>
-            <option value="fertilizers">Fertilizers</option>
-            <option value="tools">Farm Tools &amp; Machinery</option>
+            <option value="" data-i18n="eq.cat_all">All Categories</option>
+            <option value="seeds" data-i18n="eq.cat_seeds">Seeds</option>
+            <option value="fertilizers" data-i18n="eq.cat_fert">Fertilizers</option>
+            <option value="tools" data-i18n="eq.cat_tools">Farm Tools &amp; Machinery</option>
           </select>
-          <button type="button" class="btn btn-primary btn-sm" onclick="loadRewardsAndEquipment()">Filter</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="loadRewardsAndEquipment()" data-i18n="eq.filter_btn">Filter</button>
         </div>
       </div>
       <div id="equipmentCatalog" class="grid grid-3" style="gap:14px;"></div>
@@ -525,21 +536,21 @@
     <div class="grid grid-2" style="align-items:start;">
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <h2 style="margin:0;">My Equipment Orders &amp; Savings</h2>
-          <a href="/api/reports/transactions/?report_type=equipment&format=csv" class="btn btn-outline btn-sm">Export CSV</a>
+          <h2 style="margin:0;" data-i18n="eq.orders_heading">My Equipment Orders &amp; Savings</h2>
+          <a href="/api/reports/transactions/?report_type=equipment&format=csv" class="btn btn-outline btn-sm" data-i18n="eq.export_csv">Export CSV</a>
         </div>
         <div class="table-wrap" style="margin-top:10px;">
           <table>
-            <thead><tr><th>Item</th><th>Qty</th><th>Paid</th><th>Saved</th><th>Invoice</th></tr></thead>
+            <thead><tr><th data-i18n="eq.th_item">Item</th><th data-i18n="eq.th_qty">Qty</th><th data-i18n="eq.th_paid">Paid</th><th data-i18n="eq.th_saved">Saved</th><th data-i18n="eq.th_invoice">Invoice</th></tr></thead>
             <tbody id="farmerEquipOrdersBody"></tbody>
           </table>
         </div>
       </div>
       <div class="card">
-        <h2 style="margin-top:0;">My Loyalty Points Ledger (<span id="ledgerPointsTotal">0</span> pts)</h2>
+        <h2 style="margin-top:0;"><span data-i18n="eq.ledger_heading">My Loyalty Points Ledger</span> (<span id="ledgerPointsTotal">0</span> <span data-i18n="eq.pts_unit">pts</span>)</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Points</th><th>Reason</th><th>Date</th></tr></thead>
+            <thead><tr><th data-i18n="eq.th_pts">Points</th><th data-i18n="eq.th_reason">Reason</th><th data-i18n="sales.th_date">Date</th></tr></thead>
             <tbody id="rewardsLedgerBody"></tbody>
           </table>
         </div>
@@ -552,7 +563,7 @@
 <div id="equipmentOrderModal" class="modal-backdrop" onclick="this.classList.remove('open')">
   <div class="modal-box" onclick="event.stopPropagation()">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
-      <h2 id="eqModalTitle" style="margin:0; font-size:1.25rem;">Order Equipment</h2>
+      <h2 id="eqModalTitle" style="margin:0; font-size:1.25rem;" data-i18n="eq.modal_title">Order Equipment</h2>
       <span id="eqModalBadge" class="pill pill-green">Exclusive Deal</span>
     </div>
     <p id="eqModalMeta" style="color:var(--muted); font-size:0.88rem;"></p>
@@ -560,18 +571,18 @@
       <input type="hidden" id="eqOrderItemId">
       <div class="grid grid-2">
         <div class="form-group">
-          <label class="form-label">Quantity</label>
+          <label class="form-label" data-i18n="eq.modal_qty">Quantity</label>
           <input id="eqOrderQty" type="number" min="1" value="1" class="form-control" oninput="recalcEquipmentTotal()">
         </div>
         <div class="form-group">
-          <label class="form-label">Redeem Loyalty Points (Available: <span id="eqAvailPts">0</span>)</label>
+          <label class="form-label"><span data-i18n="eq.modal_pts">Redeem Loyalty Points</span> (<span data-i18n="eq.modal_avail">Available:</span> <span id="eqAvailPts">0</span>)</label>
           <input id="eqOrderPts" type="number" min="0" value="0" class="form-control" oninput="recalcEquipmentTotal()">
         </div>
       </div>
       <div id="eqPriceBreakdown" class="alert-banner alert-success" style="font-size:0.9rem;"></div>
       <div style="display:flex; gap:10px; justify-content:end;">
-        <button type="button" class="btn btn-outline" onclick="document.getElementById('equipmentOrderModal').classList.remove('open')">Cancel</button>
-        <button type="submit" class="btn btn-primary">Confirm Exclusive Order</button>
+        <button type="button" class="btn btn-outline" onclick="document.getElementById('equipmentOrderModal').classList.remove('open')" data-i18n="eq.cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" data-i18n="eq.confirm">Confirm Exclusive Order</button>
       </div>
     </form>
   </div>
@@ -581,21 +592,21 @@
 <div id="inspectBidsModal" class="modal-backdrop" onclick="this.classList.remove('open')">
   <div class="modal-box" onclick="event.stopPropagation()">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
-      <h2 id="inspectModalTitle" style="margin:0; font-size:1.25rem;">Inspect Live Bids</h2>
+      <h2 id="inspectModalTitle" style="margin:0; font-size:1.25rem;" data-i18n="modal.inspect_bids">Inspect Live Bids</h2>
       <span id="inspectModalBadge" class="pill pill-green">OPEN</span>
     </div>
     <p id="inspectModalMeta" style="color:var(--muted); font-size:0.9rem; margin-top:0;"></p>
     <div id="inspectModalBidsList"></div>
-    <button type="button" class="btn btn-outline" style="margin-top:12px; width:100%;" onclick="document.getElementById('inspectBidsModal').classList.remove('open')">Close</button>
+    <button type="button" class="btn btn-outline" style="margin-top:12px; width:100%;" onclick="document.getElementById('inspectBidsModal').classList.remove('open')" data-i18n="modal.close">Close</button>
   </div>
 </div>
 
 <!-- Image Preview Modal -->
 <div id="imgModal" class="modal-backdrop" onclick="this.classList.remove('open')">
   <div class="modal-box" onclick="event.stopPropagation()">
-    <h3 style="margin-top:0;">Buyer Payment Screenshot</h3>
+    <h3 style="margin-top:0;" data-i18n="modal.screenshot_title">Buyer Payment Screenshot</h3>
     <img id="imgModalSrc" src="" alt="Payment Screenshot" style="width:100%; border-radius:10px; border:1px solid var(--border);">
-    <button class="btn btn-outline" style="margin-top:12px; width:100%;" onclick="document.getElementById('imgModal').classList.remove('open')">Close</button>
+    <button class="btn btn-outline" style="margin-top:12px; width:100%;" onclick="document.getElementById('imgModal').classList.remove('open')" data-i18n="modal.close">Close</button>
   </div>
 </div>
 
@@ -603,13 +614,17 @@
 <div id="notifModal" class="modal-backdrop" onclick="this.classList.remove('open')">
   <div class="modal-box" onclick="event.stopPropagation()">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h2 style="margin:0;">My Notifications</h2>
-      <button type="button" id="notifMarkAllBtn" class="btn btn-outline btn-sm">Mark All Read</button>
+      <h2 style="margin:0;" data-i18n="modal.notifications">My Notifications</h2>
+      <button type="button" id="notifMarkAllBtn" class="btn btn-outline btn-sm" data-i18n="modal.mark_read">Mark All Read</button>
     </div>
     <div id="notifList"></div>
-    <button type="button" class="btn btn-outline" style="width:100%; margin-top:10px;" onclick="document.getElementById('notifModal').classList.remove('open')">Close</button>
+    <button type="button" class="btn btn-outline" style="width:100%; margin-top:10px;" onclick="document.getElementById('notifModal').classList.remove('open')" data-i18n="modal.close">Close</button>
   </div>
 </div>
+{% endblock %}
+
+{% block i18n_scripts %}
+<script src="{% static 'js/i18n_kn_en.js' %}"></script>
 {% endblock %}
 
 {% block scripts %}
@@ -629,8 +644,15 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 });
 
 let farmerListingsCache = [];
+let farmerCategoriesCache = [];
+let farmerTxCache = [];
+let lastEarningsData = null;
+let lastRewardsPayload = null;
+let lastIntelBundle = null;
+let lastSelectedListingDetail = null;
 
 function renderFarmerListingsGrid() {
+  const _i = KrishiI18n;
   const q = (document.getElementById("farmerListSearch")?.value || "").trim().toLowerCase();
   const st = document.getElementById("farmerListStatus")?.value || "";
   const sort = document.getElementById("farmerListSort")?.value || "newest";
@@ -639,7 +661,7 @@ function renderFarmerListingsGrid() {
   let filtered = farmerListingsCache.filter((l) => {
     if (st && l.status !== st) return false;
     if (q) {
-      const hay = `${l.crop_name} ${l.location} ${l.category}`.toLowerCase();
+      const hay = `${l.crop_name} ${_i.tCrop(l.crop_name)} ${l.location} ${l.category}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -655,8 +677,8 @@ function renderFarmerListingsGrid() {
 
   if (!filtered.length) {
     grid.innerHTML = farmerListingsCache.length
-      ? "<p style='color:var(--muted)'>No matching listings for current filter.</p>"
-      : "<p style='color:var(--muted)'>No crops listed yet. Use the form above to list your first crop for free!</p>";
+      ? `<p style='color:var(--muted)'>${escapeHtml(_i.t("crop.none_filtered"))}</p>`
+      : `<p style='color:var(--muted)'>${escapeHtml(_i.t("crop.none_yet"))}</p>`;
     return;
   }
 
@@ -666,36 +688,40 @@ function renderFarmerListingsGrid() {
       return `
       <div class="card" id="listingCard-${l.id}" style="box-shadow:none; ${selectedListingId === l.id ? 'border-color:var(--emerald); border-width:2px;' : ''}">
         ${renderCropImageTag(l, "crop-thumb")}
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
-          <strong>${escapeHtml(l.crop_name)}</strong>
-          <span class="pill ${badgeClass}">${escapeHtml(l.status.toUpperCase())}</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; gap:6px; flex-wrap:wrap;">
+          <strong>${escapeHtml(_i.tCrop(l.crop_name))}</strong>
+          <span class="pill ${badgeClass}">${escapeHtml(_i.tStatus(l.status))}</span>
         </div>
         <div style="font-size:0.86rem; color:var(--muted); margin:6px 0;">
-          ${l.quantity} ${escapeHtml(l.unit)} • Grade ${l.quality_grade} • ${escapeHtml(l.location)}
+          ${l.quantity} ${escapeHtml(_i.tUnit(l.unit))} • ${escapeHtml(_i.t("crop.grade_short"))} ${l.quality_grade} • ${escapeHtml(l.location)}
         </div>
         <div style="display:flex; justify-content:space-between; font-size:0.9rem;">
-          <span>Min: <strong>${formatINR(l.min_price)}</strong></span>
-          <span>Top Bid: <strong style="color:var(--emerald);">${formatINR(l.current_highest_bid)}</strong></span>
+          <span>${escapeHtml(_i.t("crop.min_short"))} <strong>${formatINR(l.min_price)}</strong></span>
+          <span>${escapeHtml(_i.t("crop.top_bid_short"))} <strong style="color:var(--emerald);">${formatINR(l.current_highest_bid)}</strong></span>
         </div>
         <button type="button" class="btn btn-outline btn-sm" style="width:100%; margin-top:10px;" onclick="selectListing(${l.id}, true)">
-          Inspect ${l.bid_count} Unique Bidder(s)
+          ${escapeHtml(_i.t("crop.inspect_bidders", { count: l.bid_count }))}
         </button>
       </div>`;
     })
     .join("");
 }
 
+function renderProfListingDropdown() {
+  const _i = KrishiI18n;
+  const profSel = document.getElementById("profListingSelect");
+  if (!profSel) return;
+  const prev = profSel.value;
+  profSel.innerHTML = `<option value="">${escapeHtml(_i.t("prof.manual_opt"))}</option>` +
+    farmerListingsCache.map((l) => `<option value="${l.id}">${escapeHtml(_i.tCrop(l.crop_name))} (${l.quantity} ${escapeHtml(_i.tUnit(l.unit))} • ${escapeHtml(_i.t("crop.top_bid_short"))} ${formatINR(l.current_highest_bid)})</option>`).join("");
+  if (prev) profSel.value = prev;
+}
+
 async function loadListings() {
   const data = await apiFetch("/api/listings/?mine=1&status=all&page_size=100");
   const list = data.listings || [];
   farmerListingsCache = list;
-  const profSel = document.getElementById("profListingSelect");
-  if (profSel) {
-    const prev = profSel.value;
-    profSel.innerHTML = `<option value="">-- Enter values manually --</option>` +
-      list.map((l) => `<option value="${l.id}">${escapeHtml(l.crop_name)} (${l.quantity} ${escapeHtml(l.unit)} • Top Bid: ${formatINR(l.current_highest_bid)})</option>`).join("");
-    if (prev) profSel.value = prev;
-  }
+  renderProfListingDropdown();
   document.getElementById("kpiListings").textContent = list.filter((l) => l.status === "open").length;
   const maxBid = Math.max(0, ...list.map((l) => l.current_highest_bid));
   document.getElementById("kpiHighestBid").textContent = formatINR(maxBid);
@@ -711,8 +737,9 @@ async function loadListings() {
 }
 
 function renderBidsMarkup(l, bids) {
+  const _i = KrishiI18n;
   if (!bids.length) {
-    return `<p style="color:var(--muted);">No bids yet on <strong>${escapeHtml(l.crop_name)}</strong> (Min: ${formatINR(l.min_price)}). Buyers see your lot live!</p>`;
+    return `<p style="color:var(--muted);">${escapeHtml(_i.t("crop.no_bids_on_lot", { crop: _i.tCrop(l.crop_name), min: formatINR(l.min_price) }))}</p>`;
   }
   const topAmt = Math.max(...bids.map((x) => Number(x.amount || 0)));
   return bids
@@ -723,26 +750,49 @@ function renderBidsMarkup(l, bids) {
       <div style="border:1px solid ${isTop ? 'var(--emerald)' : 'var(--border)'}; border-radius:10px; padding:12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
         <div>
           <strong>${escapeHtml(b.buyer_name)}</strong>
-          ${b.buyer_verified ? '<span class="pill pill-green">Aadhaar KYC</span>' : ''}
-          ${isTop ? '<span class="pill pill-amber">Highest Bid</span>' : ''}
+          ${b.buyer_verified ? `<span class="pill pill-green">${escapeHtml(_i.t("crop.aadhaar_kyc"))}</span>` : ''}
+          ${isTop ? `<span class="pill pill-amber">${escapeHtml(_i.t("crop.highest_bid_pill"))}</span>` : ''}
           <div style="font-size:1.1rem; font-weight:800; color:var(--emerald-dark); margin-top:4px;">${formatINR(b.amount)}</div>
           <small style="color:var(--muted);">
-            Qty: ${b.quantity_requested || l.quantity} ${escapeHtml(l.unit)} •
-            Status: ${escapeHtml(b.status.toUpperCase())} •
+            ${escapeHtml(_i.t("crop.qty_short"))} ${b.quantity_requested || l.quantity} ${escapeHtml(_i.tUnit(l.unit))} •
+            ${escapeHtml(_i.t("crop.status_short"))} ${escapeHtml(_i.tStatus(b.status))} •
             ${new Date(b.updated_at || b.created_at).toLocaleString()}
-            ${b.delivery_terms ? ' • Delivery: ' + escapeHtml(b.delivery_terms) : ''}
+            ${b.delivery_terms ? ` • ${escapeHtml(_i.t("crop.delivery_short"))} ` + escapeHtml(b.delivery_terms) : ''}
             ${b.note ? ' • ' + escapeHtml(b.note) : ''}
           </small>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           ${canAct ? `
-            <button type="button" class="btn btn-primary btn-sm" onclick="handleAcceptBid(${b.id})">Accept Bid</button>
-            <button type="button" class="btn btn-danger btn-sm" onclick="handleRejectBid(${b.id})">Reject</button>
-          ` : `<span class="pill pill-gray">${escapeHtml(b.status.toUpperCase())}</span>`}
+            <button type="button" class="btn btn-primary btn-sm" onclick="handleAcceptBid(${b.id})">${escapeHtml(_i.t("crop.accept_bid"))}</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="handleRejectBid(${b.id})">${escapeHtml(_i.t("crop.reject_bid"))}</button>
+          ` : `<span class="pill pill-gray">${escapeHtml(_i.tStatus(b.status))}</span>`}
         </div>
       </div>`;
     })
     .join("");
+}
+
+function renderSelectedListingDetail(data, openModal = false) {
+  if (!data || !data.listing) return;
+  const _i = KrishiI18n;
+  const l = data.listing;
+  const bids = data.bids || [];
+  const markup = renderBidsMarkup(l, bids);
+  const bidWord = _i.getSiteLang() === "kn" ? "ಬಿಡ್‌ಗಳು" : "bids";
+
+  document.getElementById("liveBidBadge").textContent = `${_i.tCrop(l.crop_name)} (${bids.length} ${bidWord})`;
+  document.getElementById("farmerBidsPanel").innerHTML = markup;
+
+  if (openModal) {
+    document.getElementById("inspectModalTitle").textContent = `${_i.tCrop(l.crop_name)} — ${_i.t("crop.live_bids_title")}`;
+    const badge = document.getElementById("inspectModalBadge");
+    badge.textContent = _i.tStatus(l.status);
+    badge.className = `pill ${l.status === "open" ? "pill-green" : l.status === "accepted" ? "pill-amber" : "pill-indigo"}`;
+    document.getElementById("inspectModalMeta").textContent =
+      `${l.quantity} ${_i.tUnit(l.unit)} • ${_i.t("crop.grade_short")} ${l.quality_grade} • ${_i.t("crop.min_reserve")} ${formatINR(l.min_price)} • ${_i.t("crop.top_bid_short")} ${formatINR(l.current_highest_bid)}`;
+    document.getElementById("inspectModalBidsList").innerHTML = markup;
+    document.getElementById("inspectBidsModal").classList.add("open");
+  }
 }
 
 async function selectListing(id, openModal = false) {
@@ -759,25 +809,10 @@ async function selectListing(id, openModal = false) {
 
   try {
     const data = await apiFetch(`/api/listings/${id}/`);
-    const l = data.listing;
-    const bids = data.bids || [];
-    const markup = renderBidsMarkup(l, bids);
-
-    document.getElementById("liveBidBadge").textContent = `${l.crop_name} (${bids.length} bids)`;
-    document.getElementById("farmerBidsPanel").innerHTML = markup;
-
-    if (openModal) {
-      document.getElementById("inspectModalTitle").textContent = `${l.crop_name} — Live Bids`;
-      const badge = document.getElementById("inspectModalBadge");
-      badge.textContent = l.status.toUpperCase();
-      badge.className = `pill ${l.status === "open" ? "pill-green" : l.status === "accepted" ? "pill-amber" : "pill-indigo"}`;
-      document.getElementById("inspectModalMeta").textContent =
-        `${l.quantity} ${l.unit} • Grade ${l.quality_grade} • Min Reserve: ${formatINR(l.min_price)} • Top Bid: ${formatINR(l.current_highest_bid)}`;
-      document.getElementById("inspectModalBidsList").innerHTML = markup;
-      document.getElementById("inspectBidsModal").classList.add("open");
-    }
+    lastSelectedListingDetail = data;
+    renderSelectedListingDetail(data, openModal);
   } catch (err) {
-    showToast(err.message || "Could not load bids for listing.", "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   }
 }
 
@@ -785,23 +820,23 @@ async function handleAcceptBid(bidId) {
   try {
     await apiFetch(`/api/bids/${bidId}/accept/`, { method: "POST" });
     document.getElementById("inspectBidsModal").classList.remove("open");
-    showToast("Bid accepted! Buyer notified to submit Payment Screenshot & UTR.", "success");
+    showToast(KrishiI18n.t("toast.bid_accepted"), "success");
     await Promise.all([loadListings(), loadTransactions()]);
     if (selectedListingId) await selectListing(selectedListingId, false);
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   }
 }
 
 async function handleRejectBid(bidId) {
   try {
     await apiFetch(`/api/bids/${bidId}/reject/`, { method: "POST" });
-    showToast("Bid rejected.", "info");
+    showToast(KrishiI18n.t("toast.bid_rejected"), "info");
     await loadListings();
     const isModalOpen = document.getElementById("inspectBidsModal").classList.contains("open");
     if (selectedListingId) await selectListing(selectedListingId, isModalOpen);
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   }
 }
 
@@ -830,19 +865,12 @@ function toggleWithdrawFields() {
   document.getElementById("withdrawBankFields").style.display = method === "bank_transfer" ? "block" : "none";
 }
 
-async function loadEarnings() {
-  const data = await apiFetch("/api/farmer/earnings/");
-  availableWithdrawable = Number(data.available_balance || 0);
-  document.getElementById("kpiEarnings").textContent = formatINR(availableWithdrawable);
-  document.getElementById("earnVerifiedTotal").textContent = formatINR(data.total_verified_earnings);
-  document.getElementById("earnPendingTotal").textContent = formatINR(data.pending_settlement);
-  document.getElementById("earnWithdrawnTotal").textContent = formatINR(data.total_withdrawn);
-  document.getElementById("earnAvailable").textContent = formatINR(availableWithdrawable);
-
+function renderWithdrawHistory() {
+  const _i = KrishiI18n;
   const tbody = document.getElementById("withdrawHistoryBody");
-  const list = data.withdrawals || [];
+  const list = (lastEarningsData && lastEarningsData.withdrawals) || [];
   if (!list.length) {
-    tbody.innerHTML = "<tr><td colspan='5' style='color:var(--muted);'>No withdrawals yet.</td></tr>";
+    tbody.innerHTML = `<tr><td colspan='5' style='color:var(--muted);'>${escapeHtml(_i.t("sales.no_withdrawals"))}</td></tr>`;
     return;
   }
   tbody.innerHTML = list
@@ -851,11 +879,23 @@ async function loadEarnings() {
         <td><code>${escapeHtml(w.reference_code)}</code></td>
         <td>${escapeHtml(w.destination_label)}</td>
         <td><strong>${formatINR(w.amount)}</strong></td>
-        <td><span class="pill pill-green">${escapeHtml(w.status.toUpperCase())}</span></td>
+        <td><span class="pill pill-green">${escapeHtml(_i.tStatus(w.status))}</span></td>
         <td>${new Date(w.created_at).toLocaleDateString()}</td>
       </tr>
     `)
     .join("");
+}
+
+async function loadEarnings() {
+  const data = await apiFetch("/api/farmer/earnings/");
+  lastEarningsData = data;
+  availableWithdrawable = Number(data.available_balance || 0);
+  document.getElementById("kpiEarnings").textContent = formatINR(availableWithdrawable);
+  document.getElementById("earnVerifiedTotal").textContent = formatINR(data.total_verified_earnings);
+  document.getElementById("earnPendingTotal").textContent = formatINR(data.pending_settlement);
+  document.getElementById("earnWithdrawnTotal").textContent = formatINR(data.total_withdrawn);
+  document.getElementById("earnAvailable").textContent = formatINR(availableWithdrawable);
+  renderWithdrawHistory();
 }
 
 document.getElementById("withdrawForm").addEventListener("submit", async (e) => {
@@ -873,28 +913,42 @@ document.getElementById("withdrawForm").addEventListener("submit", async (e) => 
   if (submitBtn) submitBtn.disabled = true;
   try {
     const res = await apiFetch("/api/farmer/withdraw/", { method: "POST", body: payload });
-    showToast(`Withdrew ${formatINR(res.withdrawal.amount)} (${res.withdrawal.reference_code})!`, "success");
+    const msg = KrishiI18n.getSiteLang() === "kn"
+      ? `${formatINR(res.withdrawal.amount)} ಯಶಸ್ವಿಯಾಗಿ ಪಡೆಯಲಾಗಿದೆ (${res.withdrawal.reference_code})!`
+      : `Withdrew ${formatINR(res.withdrawal.amount)} (${res.withdrawal.reference_code})!`;
+    showToast(msg, "success");
     e.target.reset();
     toggleWithdrawFields();
     await loadEarnings();
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   } finally {
     if (submitBtn) submitBtn.disabled = false;
   }
 });
 
-let farmerTxCache = [];
-
 function renderFarmerTxTable() {
+  const _i = KrishiI18n;
   const stFilter = document.getElementById("farmerTxFilter")?.value || "";
   const rows = stFilter
     ? farmerTxCache.filter((t) => t.verification_status === stFilter)
     : farmerTxCache;
 
+  const acceptedCount = farmerTxCache.filter((t) => t.verification_status === "awaiting_proof").length;
+  const auditCount = farmerTxCache.filter((t) => t.verification_status === "proof_submitted").length;
+  const completedCount = farmerTxCache.filter((t) => t.verification_status === "verified").length;
+  const pillsEl = document.getElementById("farmerTxSummaryPills");
+  if (pillsEl) {
+    pillsEl.innerHTML = `
+      <span class="pill pill-amber">${escapeHtml(_i.t("sales.pill_accepted"))} ${acceptedCount}</span>
+      <span class="pill pill-indigo">${escapeHtml(_i.t("sales.pill_audit"))} ${auditCount}</span>
+      <span class="pill pill-green">${escapeHtml(_i.t("sales.pill_completed"))} ${completedCount}</span>
+    `;
+  }
+
   const tbody = document.getElementById("farmerTxBody");
   if (!rows.length) {
-    tbody.innerHTML = "<tr><td colspan='9' style='color:var(--muted);'>No matching sales deals found.</td></tr>";
+    tbody.innerHTML = `<tr><td colspan='9' style='color:var(--muted);'>${escapeHtml(_i.t("sales.no_deals"))}</td></tr>`;
     return;
   }
   tbody.innerHTML = rows
@@ -903,14 +957,14 @@ function renderFarmerTxTable() {
       return `
       <tr>
         <td><code>${escapeHtml(t.receipt_number)}</code></td>
-        <td>${escapeHtml(t.crop_name)}</td>
+        <td>${escapeHtml(_i.tCrop(t.crop_name))}</td>
         <td>${escapeHtml(t.buyer_name)}</td>
         <td><strong>${formatINR(t.amount)}</strong></td>
         <td>${escapeHtml(t.payment_method.toUpperCase())}</td>
-        <td>${t.utr_number ? `<code>${escapeHtml(t.utr_number)}</code>` : "<span style='color:var(--muted)'>Pending</span>"}</td>
-        <td>${t.payment_screenshot_url ? `<button class="btn btn-outline btn-sm" onclick="openImg('${t.payment_screenshot_url}')">View Proof</button>` : "—"}</td>
-        <td><span class="pill ${cls}">${escapeHtml(t.verification_status.replace("_", " ").toUpperCase())}</span></td>
-        <td><a href="${t.invoice_url}" target="_blank" class="btn btn-primary btn-sm">Invoice / PDF</a></td>
+        <td>${t.utr_number ? `<code>${escapeHtml(t.utr_number)}</code>` : `<span style='color:var(--muted)'>${escapeHtml(_i.t("sales.pending"))}</span>`}</td>
+        <td>${t.payment_screenshot_url ? `<button class="btn btn-outline btn-sm" onclick="openImg('${t.payment_screenshot_url}')">${escapeHtml(_i.t("sales.view_proof"))}</button>` : "—"}</td>
+        <td><span class="pill ${cls}">${escapeHtml(_i.tStatus(t.verification_status))}</span></td>
+        <td><a href="${t.invoice_url}" target="_blank" class="btn btn-primary btn-sm">${escapeHtml(_i.t("sales.invoice_pdf"))}</a></td>
       </tr>`;
     })
     .join("");
@@ -919,17 +973,6 @@ function renderFarmerTxTable() {
 async function loadTransactions() {
   const data = await apiFetch("/api/transactions/");
   farmerTxCache = data.transactions || [];
-  const acceptedCount = farmerTxCache.filter((t) => t.verification_status === "awaiting_proof").length;
-  const auditCount = farmerTxCache.filter((t) => t.verification_status === "proof_submitted").length;
-  const completedCount = farmerTxCache.filter((t) => t.verification_status === "verified").length;
-  const pillsEl = document.getElementById("farmerTxSummaryPills");
-  if (pillsEl) {
-    pillsEl.innerHTML = `
-      <span class="pill pill-amber">Accepted (Awaiting Proof): ${acceptedCount}</span>
-      <span class="pill pill-indigo">Pending Admin Audit: ${auditCount}</span>
-      <span class="pill pill-green">Completed &amp; Verified: ${completedCount}</span>
-    `;
-  }
   renderFarmerTxTable();
 }
 
@@ -942,14 +985,11 @@ let farmerPointsBalance = 0;
 let equipmentItemsCache = [];
 let activeEquipItem = null;
 
-async function loadRewardsAndEquipment() {
-  const cat = encodeURIComponent(document.getElementById("equipCatFilter")?.value || "");
-  const q = encodeURIComponent(document.getElementById("equipSearchInput")?.value.trim() || "");
-  const [rew, eq, ordersData] = await Promise.all([
-    apiFetch("/api/rewards/"),
-    apiFetch(`/api/equipment/?category=${cat}&q=${q}`),
-    apiFetch("/api/equipment/orders/"),
-  ]);
+function renderRewardsAndEquipment() {
+  if (!lastRewardsPayload) return;
+  const _i = KrishiI18n;
+  const isKn = _i.getSiteLang() === "kn";
+  const { rew, eq, ordersData } = lastRewardsPayload;
   farmerPointsBalance = Number(rew.balance || 0);
   equipmentItemsCache = eq.items || [];
   document.getElementById("kpiPoints").textContent = farmerPointsBalance;
@@ -974,10 +1014,10 @@ async function loadRewardsAndEquipment() {
           <td>${o.quantity}</td>
           <td><strong>${formatINR(o.final_payable)}</strong></td>
           <td style="color:var(--emerald);"><strong>${formatINR(o.total_saved)}</strong></td>
-          <td><a href="/invoices/equipment/${o.id}/" target="_blank" class="btn btn-outline btn-sm">Invoice</a></td>
+          <td><a href="/invoices/equipment/${o.id}/" target="_blank" class="btn btn-outline btn-sm">${escapeHtml(_i.t("eq.th_invoice"))}</a></td>
         </tr>
       `).join("")
-    : "<tr><td colspan='5' style='color:var(--muted);'>No equipment orders yet.</td></tr>";
+    : `<tr><td colspan='5' style='color:var(--muted);'>${escapeHtml(_i.t("eq.no_orders"))}</td></tr>`;
 
   const catEl = document.getElementById("equipmentCatalog");
   catEl.innerHTML = equipmentItemsCache.length
@@ -986,36 +1026,50 @@ async function loadRewardsAndEquipment() {
         <div>
           ${i.image_url ? `<img src="${i.image_url}" class="crop-thumb" style="height:110px;margin-bottom:8px;" alt="${escapeHtml(i.name)}">` : ""}
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-            <span class="pill pill-amber">${escapeHtml(i.exclusive_tag || 'Exclusive Deal')}</span>
-            <span class="pill pill-green">${i.total_exclusive_discount_pct}% Off</span>
+            <span class="pill pill-amber">${escapeHtml(i.exclusive_tag || (isKn ? 'ವಿಶೇಷ ಕೊಡುಗೆ' : 'Exclusive Deal'))}</span>
+            <span class="pill pill-green">${i.total_exclusive_discount_pct}% ${isKn ? 'ರಿಯಾಯಿತಿ' : 'Off'}</span>
           </div>
           <h3 style="margin:8px 0 4px; font-size:1.05rem;">${escapeHtml(i.name)}</h3>
-          <small style="color:var(--muted);">By ${escapeHtml(i.sponsor_name)} (${i.sponsor_discount_pct}% sponsor + ${i.member_discount_pct}% farmer exclusive) • Stock: ${i.stock}</small>
+          <small style="color:var(--muted);">${isKn ? 'ಪ್ರಾಯೋಜಕರು:' : 'By'} ${escapeHtml(i.sponsor_name)} (${i.sponsor_discount_pct}% + ${i.member_discount_pct}%) • ${isKn ? 'ದಾಸ್ತಾನು:' : 'Stock:'} ${i.stock}</small>
           <p style="font-size:0.85rem; color:var(--muted); margin:6px 0;">${escapeHtml(i.description)}</p>
         </div>
         <div>
           <div style="margin-bottom:8px;">
-            MRP <s style="color:var(--muted);">${formatINR(i.price)}</s> → <strong style="font-size:1.1rem; color:var(--emerald);">${formatINR(i.discounted_price)}</strong>
-            <div style="font-size:0.8rem; color:var(--muted);">Redeem up to ${i.max_points_redeemable} loyalty pts</div>
+            ${isKn ? 'ಗರಿಷ್ಠ ಬೆಲೆ' : 'MRP'} <s style="color:var(--muted);">${formatINR(i.price)}</s> → <strong style="font-size:1.1rem; color:var(--emerald);">${formatINR(i.discounted_price)}</strong>
+            <div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(_i.t("eq.redeem_upto", { pts: i.max_points_redeemable }))}</div>
           </div>
           <button type="button" class="btn btn-primary btn-sm" style="width:100%;" onclick="openEquipmentOrderModal(${i.id})">
-            Order with Exclusive Discounts
+            ${escapeHtml(_i.t("eq.order_btn"))}
           </button>
         </div>
       </div>
     `).join("")
-    : "<p style='color:var(--muted);'>No matching agricultural equipment found.</p>";
+    : `<p style='color:var(--muted);'>${escapeHtml(_i.t("eq.none_found"))}</p>`;
+}
+
+async function loadRewardsAndEquipment() {
+  const cat = encodeURIComponent(document.getElementById("equipCatFilter")?.value || "");
+  const q = encodeURIComponent(document.getElementById("equipSearchInput")?.value.trim() || "");
+  const [rew, eq, ordersData] = await Promise.all([
+    apiFetch("/api/rewards/"),
+    apiFetch(`/api/equipment/?category=${cat}&q=${q}`),
+    apiFetch("/api/equipment/orders/"),
+  ]);
+  lastRewardsPayload = { rew, eq, ordersData };
+  renderRewardsAndEquipment();
 }
 
 function openEquipmentOrderModal(itemId) {
   const item = equipmentItemsCache.find((x) => x.id === itemId);
   if (!item) return;
+  const isKn = KrishiI18n.getSiteLang() === "kn";
   activeEquipItem = item;
   document.getElementById("eqOrderItemId").value = item.id;
   document.getElementById("eqModalTitle").textContent = item.name;
-  document.getElementById("eqModalBadge").textContent = `${item.total_exclusive_discount_pct}% Exclusive Off`;
-  document.getElementById("eqModalMeta").textContent =
-    `Sponsored by ${item.sponsor_name} • In Stock: ${item.stock} • Max ${item.max_points_redeemable} pts/unit`;
+  document.getElementById("eqModalBadge").textContent = `${item.total_exclusive_discount_pct}% ${isKn ? "ವಿಶೇಷ ರಿಯಾಯಿತಿ" : "Exclusive Off"}`;
+  document.getElementById("eqModalMeta").textContent = isKn
+    ? `ಪ್ರಾಯೋಜಕರು: ${item.sponsor_name} • ದಾಸ್ತಾನು: ${item.stock} • ಗರಿಷ್ಠ ${item.max_points_redeemable} ಪಾಯಿಂಟ್/ಘಟಕ`
+    : `Sponsored by ${item.sponsor_name} • In Stock: ${item.stock} • Max ${item.max_points_redeemable} pts/unit`;
   document.getElementById("eqAvailPts").textContent = farmerPointsBalance;
   document.getElementById("eqOrderQty").value = 1;
   document.getElementById("eqOrderQty").max = item.stock;
@@ -1026,6 +1080,7 @@ function openEquipmentOrderModal(itemId) {
 
 function recalcEquipmentTotal() {
   if (!activeEquipItem) return;
+  const isKn = KrishiI18n.getSiteLang() === "kn";
   const qty = Math.max(1, parseInt(document.getElementById("eqOrderQty").value || "1", 10));
   const rawPts = Math.max(0, parseInt(document.getElementById("eqOrderPts").value || "0", 10));
   const maxAllowed = Math.min(farmerPointsBalance, activeEquipItem.max_points_redeemable * qty);
@@ -1036,14 +1091,17 @@ function recalcEquipmentTotal() {
   const afterDiscounts = Math.max(0, mrpTotal - sponsorSave - memberSave);
   const ptsSave = Math.min(pts, afterDiscounts);
   const finalPayable = Math.max(0, afterDiscounts - ptsSave);
-  document.getElementById("eqPriceBreakdown").innerHTML = `
-    MRP Total: <strong>${formatINR(mrpTotal)}</strong><br>
-    Sponsor Discount (${activeEquipItem.sponsor_discount_pct}%): <strong>-${formatINR(sponsorSave)}</strong><br>
-    Farmer Exclusive Discount (${activeEquipItem.member_discount_pct}%): <strong>-${formatINR(memberSave)}</strong><br>
-    Loyalty Points (${Math.floor(ptsSave)} pts): <strong>-${formatINR(ptsSave)}</strong><br>
-    <hr style="border:none;border-top:1px solid var(--border);margin:6px 0;">
-    Final Payable: <strong style="font-size:1.1rem;">${formatINR(finalPayable)}</strong>
-  `;
+  document.getElementById("eqPriceBreakdown").innerHTML = isKn
+    ? `ಒಟ್ಟು ಗರಿಷ್ಠ ಬೆಲೆ: <strong>${formatINR(mrpTotal)}</strong><br>` +
+      `ಪ್ರಾಯೋಜಕ ರಿಯಾಯಿತಿ (${activeEquipItem.sponsor_discount_pct}%): <strong>-${formatINR(sponsorSave)}</strong><br>` +
+      `ರೈತ ವಿಶೇಷ ರಿಯಾಯಿತಿ (${activeEquipItem.member_discount_pct}%): <strong>-${formatINR(memberSave)}</strong><br>` +
+      `ಲಾಯಲ್ಟಿ ಪಾಯಿಂಟ್‌ಗಳು (${Math.floor(ptsSave)}): <strong>-${formatINR(ptsSave)}</strong><br>` +
+      `<hr style="border:none;border-top:1px solid var(--border);margin:6px 0;">ಪಾವತಿಸಬೇಕಾದ ಅಂತಿಮ ಮೊತ್ತ: <strong style="font-size:1.1rem;">${formatINR(finalPayable)}</strong>`
+    : `MRP Total: <strong>${formatINR(mrpTotal)}</strong><br>` +
+      `Sponsor Discount (${activeEquipItem.sponsor_discount_pct}%): <strong>-${formatINR(sponsorSave)}</strong><br>` +
+      `Farmer Exclusive Discount (${activeEquipItem.member_discount_pct}%): <strong>-${formatINR(memberSave)}</strong><br>` +
+      `Loyalty Points (${Math.floor(ptsSave)} pts): <strong>-${formatINR(ptsSave)}</strong><br>` +
+      `<hr style="border:none;border-top:1px solid var(--border);margin:6px 0;">Final Payable: <strong style="font-size:1.1rem;">${formatINR(finalPayable)}</strong>`;
 }
 
 document.getElementById("equipmentOrderForm").addEventListener("submit", async (e) => {
@@ -1058,39 +1116,49 @@ document.getElementById("equipmentOrderForm").addEventListener("submit", async (
       },
     });
     document.getElementById("equipmentOrderModal").classList.remove("open");
-    showToast(`Ordered ${res.order.item_name}! Final Payable: ${formatINR(res.order.final_payable)} (Redeemed ${res.order.points_redeemed} pts)`, "success");
+    const msg = KrishiI18n.getSiteLang() === "kn"
+      ? `${res.order.item_name} ಆರ್ಡರ್ ಮಾಡಲಾಗಿದೆ! ಅಂತಿಮ ಪಾವತಿ: ${formatINR(res.order.final_payable)}`
+      : `Ordered ${res.order.item_name}! Final Payable: ${formatINR(res.order.final_payable)} (Redeemed ${res.order.points_redeemed} pts)`;
+    showToast(msg, "success");
     await loadRewardsAndEquipment();
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   }
 });
 
-let farmerCategoriesCache = [];
+function renderFarmerCategoryDropdowns() {
+  const catSel = document.getElementById("farmerCatSelect");
+  if (!catSel || !farmerCategoriesCache.length) return;
+  const prev = catSel.value;
+  catSel.innerHTML = farmerCategoriesCache
+    .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(KrishiI18n.tCategory(c.name))}</option>`)
+    .join("");
+  if (prev) catSel.value = prev;
+  onFarmerCategoryChange();
+}
 
 async function loadFarmerCategories() {
   try {
     const res = await apiFetch("/api/categories/");
     farmerCategoriesCache = res.categories || [];
-    const catSel = document.getElementById("farmerCatSelect");
-    if (catSel && farmerCategoriesCache.length) {
-      catSel.innerHTML = farmerCategoriesCache
-        .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`)
-        .join("");
-      onFarmerCategoryChange();
-    }
+    renderFarmerCategoryDropdowns();
   } catch (err) {
     console.warn("Could not load categories:", err);
   }
 }
 
 function onFarmerCategoryChange() {
+  const _i = KrishiI18n;
+  const isKn = _i.getSiteLang() === "kn";
   const catName = document.getElementById("farmerCatSelect")?.value || "";
   const subSel = document.getElementById("farmerSubcatSelect");
   if (!subSel) return;
+  const prevSub = subSel.value;
   const cat = farmerCategoriesCache.find((c) => c.name.toLowerCase() === catName.toLowerCase());
   const subs = cat ? (cat.subcategories || []) : [];
-  subSel.innerHTML = `<option value="">-- Choose crop from ${escapeHtml(catName || "category")} --</option>` +
-    subs.map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}${s.kannada_name ? ` (${escapeHtml(s.kannada_name)})` : ""}</option>`).join("");
+  subSel.innerHTML = `<option value="">${escapeHtml(_i.t("crop.choose_from_cat", { cat: _i.tCategory(catName || "category") }))}</option>` +
+    subs.map((s) => `<option value="${escapeHtml(s.name)}">${isKn && s.kannada_name ? `${escapeHtml(s.kannada_name)} (${escapeHtml(s.name)})` : `${escapeHtml(s.name)}${s.kannada_name ? ` (${escapeHtml(s.kannada_name)})` : ""}`}</option>`).join("");
+  if (prevSub && subs.some((s) => s.name === prevSub)) subSel.value = prevSub;
 }
 
 function onFarmerSubcategoryPick() {
@@ -1098,6 +1166,77 @@ function onFarmerSubcategoryPick() {
   if (val) {
     document.getElementById("farmerCropNameInput").value = val;
   }
+}
+
+function renderMarketIntelViews() {
+  if (!lastIntelBundle) return;
+  const { crop, data, demandPayload } = lastIntelBundle;
+  const _i = KrishiI18n;
+  const isKn = _i.getSiteLang() === "kn";
+  const stateEl = document.getElementById("intelState");
+  const distEl = document.getElementById("intelDistrict");
+  const mandiEl = document.getElementById("intelMandi");
+
+  const cropSel = document.getElementById("intelCrop");
+  if (data.available_crops) {
+    const cur = cropSel.value || crop;
+    cropSel.innerHTML = data.available_crops.map((c) => `<option value="${escapeHtml(c)}" ${c === cur ? "selected" : ""}>${escapeHtml(_i.tCrop(c))}</option>`).join("");
+  }
+
+  const fo = data.filter_options || {};
+  populateFilterSelect(stateEl, fo.states || [], _i.t("intel.all_states"));
+  populateFilterSelect(distEl, fo.districts || [], _i.t("intel.all_districts"));
+  populateFilterSelect(mandiEl, fo.markets || [], _i.t("intel.all_markets"));
+
+  const badgeEl = document.getElementById("intelDataBadge");
+  if (badgeEl) {
+    badgeEl.textContent = data.is_demo_data ? _i.t("intel.badge_demo") : _i.t("intel.badge_live");
+    badgeEl.className = `pill ${data.is_demo_data ? "pill-amber" : "pill-green"}`;
+  }
+
+  const df = data.demand_forecast || {};
+  const updDate = data.latest_observed_date ? ` • ${escapeHtml(_i.t("intel.market_date"))} ${escapeHtml(data.latest_observed_date)}` : "";
+  const lastUpd = data.last_updated ? ` • ${escapeHtml(_i.t("intel.updated"))} ${escapeHtml(new Date(data.last_updated).toLocaleString())}` : "";
+  const unavailLabel = isKn ? "ಲಭ್ಯವಿಲ್ಲ" : "Unavailable";
+  const obsDisplay = data.current_observed_modal !== null && data.current_observed_modal !== undefined
+    ? formatINR(data.current_observed_modal)
+    : unavailLabel;
+
+  document.getElementById("intelSummary").innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">${escapeHtml(_i.t("intel.kpi_modal"))}</div><div class="kpi-value">${obsDisplay}</div></div>
+    <div class="kpi-card"><div class="kpi-label">${escapeHtml(_i.t("intel.kpi_pred"))}</div><div class="kpi-value" style="color:var(--emerald);">${data.forecast_available && data.predicted_modal_price ? `${formatINR(data.predicted_modal_price)} / ${formatINR(data.predicted_30d_modal_price)}` : unavailLabel}</div></div>
+    <div class="kpi-card"><div class="kpi-label">${escapeHtml(_i.t("intel.kpi_demand"))}</div><div class="kpi-value" style="font-size:1.2rem;">${escapeHtml(_i.tDemand(df.demand_level || "Balanced"))} (${df.demand_score || 50}/100)</div></div>
+    <div class="kpi-card"><div class="kpi-label">${escapeHtml(_i.t("intel.kpi_best_mandi"))}</div><div class="kpi-value" style="font-size:1.05rem;">${escapeHtml(data.best_mandi === "Unavailable" ? unavailLabel : (data.best_mandi || unavailLabel))}${data.best_mandi_district ? ` <small style="display:block;color:var(--muted);">(${escapeHtml(data.best_mandi_district)})</small>` : ""}</div></div>
+  `;
+
+  const metaEl = document.getElementById("intelMetaNote");
+  const confText = data.confidence_pct !== null && data.confidence_pct !== undefined
+    ? `${escapeHtml(_i.t("intel.val_acc"))} <strong>${data.confidence_pct}%</strong>`
+    : `<strong>${escapeHtml(_i.t("intel.conf_unavail"))}</strong>`;
+  const factorsHtml = (data.influencing_factors || []).length
+    ? `<br><strong>${escapeHtml(_i.t("intel.key_factors"))}</strong> ${escapeHtml(data.influencing_factors.join(" • "))}`
+    : "";
+  const switchBtnHtml = data.live_unavailable
+    ? ` <button type="button" class="btn btn-amber btn-sm" style="margin-left:8px;" onclick="document.getElementById('intelMode').value='demo'; loadMarketIntel(document.getElementById('intelCrop').value, document.getElementById('intelGrade').value);">${escapeHtml(_i.t("intel.switch_demo"))}</button>`
+    : "";
+  metaEl.className = `alert-banner ${data.live_unavailable ? "alert-error" : "alert-info"}`;
+  metaEl.innerHTML =
+    `<strong>${escapeHtml(_i.t("intel.mode_prefix"))}</strong> <span class="pill ${data.is_demo_data ? 'pill-amber' : 'pill-green'}">${escapeHtml(data.is_demo_data ? _i.t("intel.badge_demo") : "LIVE DATA")}</span> ` +
+    `<strong>${escapeHtml(_i.t("intel.source_prefix"))}</strong> ${escapeHtml(data.data_source_type || 'Demo Sample')}${updDate}${lastUpd} • ${confText}${switchBtnHtml}<br>` +
+    `<span>${escapeHtml(data.confidence_note || '')} ${escapeHtml(data.disclaimer || '')}</span>${factorsHtml}`;
+
+  renderMarketChart(
+    document.getElementById("intelChart"),
+    data.historical_series,
+    data.forecast_available ? data.predicted_modal_price : null,
+    Boolean(data.is_demo_data)
+  );
+  renderMandiBars(document.getElementById("intelMandis"), data.mandi_comparison);
+  renderMarketRecordsTable(document.getElementById("intelRecordsTable"), data.records_table || [], Boolean(data.live_unavailable));
+  renderDemandRecommendations(document.getElementById("intelRecommendations"), data, (pickedCrop) => {
+    loadMarketIntel(pickedCrop, document.getElementById("intelGrade").value);
+  });
+  renderDemandForecastDashboard(document.getElementById("farmerDemandDashboard"), demandPayload);
 }
 
 async function loadMarketIntel(crop = "Copra", grade = "A") {
@@ -1116,66 +1255,8 @@ async function loadMarketIntel(crop = "Copra", grade = "A") {
     apiFetch(`/api/market/demand/?crop=${encodeURIComponent(crop)}&mode=${encodeURIComponent(mode)}`),
   ]);
 
-  const cropSel = document.getElementById("intelCrop");
-  if (!cropSel.options.length && data.available_crops) {
-    cropSel.innerHTML = data.available_crops.map((c) => `<option value="${escapeHtml(c)}" ${c === crop ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
-  } else if (cropSel.value !== crop) {
-    cropSel.value = crop;
-  }
-
-  const fo = data.filter_options || {};
-  populateFilterSelect(stateEl, fo.states || [], "All States");
-  populateFilterSelect(distEl, fo.districts || [], "All Districts");
-  populateFilterSelect(mandiEl, fo.markets || [], "All Markets");
-
-  const badgeEl = document.getElementById("intelDataBadge");
-  if (badgeEl) {
-    badgeEl.textContent = data.is_demo_data ? "DEMO DATA" : "LIVE DATA • AGMARKNET";
-    badgeEl.className = `pill ${data.is_demo_data ? "pill-amber" : "pill-green"}`;
-  }
-
-  const df = data.demand_forecast || {};
-  const updDate = data.latest_observed_date ? ` • Market Date: ${escapeHtml(data.latest_observed_date)}` : "";
-  const lastUpd = data.last_updated ? ` • Updated: ${escapeHtml(new Date(data.last_updated).toLocaleString())}` : "";
-  const obsDisplay = data.current_observed_modal !== null && data.current_observed_modal !== undefined
-    ? formatINR(data.current_observed_modal)
-    : "Unavailable";
-
-  document.getElementById("intelSummary").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Latest Observed Modal</div><div class="kpi-value">${obsDisplay}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Predicted (+7d / +30d)</div><div class="kpi-value" style="color:var(--emerald);">${data.forecast_available && data.predicted_modal_price ? `${formatINR(data.predicted_modal_price)} / ${formatINR(data.predicted_30d_modal_price)}` : "Unavailable"}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Independent Demand</div><div class="kpi-value" style="font-size:1.2rem;">${escapeHtml(df.demand_level || "Balanced")} (${df.demand_score || 50}/100)</div></div>
-    <div class="kpi-card"><div class="kpi-label">Highest-Price Mandi</div><div class="kpi-value" style="font-size:1.05rem;">${escapeHtml(data.best_mandi || "Unavailable")}${data.best_mandi_district ? ` <small style="display:block;color:var(--muted);">(${escapeHtml(data.best_mandi_district)})</small>` : ""}</div></div>
-  `;
-
-  const metaEl = document.getElementById("intelMetaNote");
-  const confText = data.confidence_pct !== null && data.confidence_pct !== undefined
-    ? `Validation Accuracy: <strong>${data.confidence_pct}%</strong>`
-    : `Forecast Confidence: <strong>Unavailable (insufficient historical data)</strong>`;
-  const factorsHtml = (data.influencing_factors || []).length
-    ? `<br><strong>Key Factors:</strong> ${escapeHtml(data.influencing_factors.join(" • "))}`
-    : "";
-  const switchBtnHtml = data.live_unavailable
-    ? ` <button type="button" class="btn btn-amber btn-sm" style="margin-left:8px;" onclick="document.getElementById('intelMode').value='demo'; loadMarketIntel(document.getElementById('intelCrop').value, document.getElementById('intelGrade').value);">Switch to Demo Data</button>`
-    : "";
-  metaEl.className = `alert-banner ${data.live_unavailable ? "alert-error" : "alert-info"}`;
-  metaEl.innerHTML =
-    `<strong>Mode:</strong> <span class="pill ${data.is_demo_data ? 'pill-amber' : 'pill-green'}">${escapeHtml(data.data_mode_label || 'DEMO DATA')}</span> ` +
-    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Demo Sample')}${updDate}${lastUpd} • ${confText}${switchBtnHtml}<br>` +
-    `<span>${escapeHtml(data.confidence_note || '')} ${escapeHtml(data.disclaimer || '')}</span>${factorsHtml}`;
-
-  renderMarketChart(
-    document.getElementById("intelChart"),
-    data.historical_series,
-    data.forecast_available ? data.predicted_modal_price : null,
-    Boolean(data.is_demo_data)
-  );
-  renderMandiBars(document.getElementById("intelMandis"), data.mandi_comparison);
-  renderMarketRecordsTable(document.getElementById("intelRecordsTable"), data.records_table || [], Boolean(data.live_unavailable));
-  renderDemandRecommendations(document.getElementById("intelRecommendations"), data, (pickedCrop) => {
-    loadMarketIntel(pickedCrop, document.getElementById("intelGrade").value);
-  });
-  renderDemandForecastDashboard(document.getElementById("farmerDemandDashboard"), demandPayload);
+  lastIntelBundle = { crop, data, demandPayload };
+  renderMarketIntelViews();
 }
 
 ["intelMode", "intelCrop", "intelState", "intelDistrict", "intelMandi", "intelGrade"].forEach((id) => {
@@ -1204,13 +1285,13 @@ document.getElementById("createListingForm").addEventListener("submit", async (e
   const fd = new FormData(e.target);
   try {
     const res = await apiFetch("/api/listings/", { method: "POST", body: fd });
-    showToast(`Listed ${res.listing.crop_name}! +${res.points_awarded} loyalty points earned.`, "success");
+    showToast(KrishiI18n.t("toast.listed_crop", { crop: KrishiI18n.tCrop(res.listing.crop_name), pts: res.points_awarded }), "success");
     e.target.reset();
     const vb = document.getElementById("voiceListingBanner");
     if (vb) vb.style.display = "none";
     await Promise.all([loadListings(), loadRewardsAndEquipment()]);
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   } finally {
     if (submitBtn) submitBtn.disabled = false;
   }
@@ -1221,7 +1302,9 @@ const farmerNotifCenter = initNotificationCenter((tabId) => switchFarmerTab(tabI
 // Real-time SSE updates
 connectLiveStream({
   bid_placed: async (payload) => {
-    showToast(`New bid ${formatINR(payload.current_highest_bid)} on ${payload.crop_name}!`, "success");
+    const isKn = KrishiI18n.getSiteLang() === "kn";
+    const cName = KrishiI18n.tCrop(payload.crop_name);
+    showToast(isKn ? `${cName} ಮೇಲೆ ಹೊಸ ಬಿಡ್ ${formatINR(payload.current_highest_bid)} ಬಂದಿದೆ!` : `New bid ${formatINR(payload.current_highest_bid)} on ${cName}!`, "success");
     await Promise.all([loadListings(), farmerNotifCenter.refresh()]);
     if (selectedListingId === payload.listing_id) {
       const isModalOpen = document.getElementById("inspectBidsModal").classList.contains("open");
@@ -1229,11 +1312,13 @@ connectLiveStream({
     }
   },
   payment_proof_submitted: async () => {
-    showToast("Buyer submitted payment screenshot & UTR number!", "info");
+    const isKn = KrishiI18n.getSiteLang() === "kn";
+    showToast(isKn ? "ಖರೀದಿದಾರರು ಪಾವತಿ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಮತ್ತು UTR ಸಲ್ಲಿಸಿದ್ದಾರೆ!" : "Buyer submitted payment screenshot & UTR number!", "info");
     await Promise.all([loadTransactions(), farmerNotifCenter.refresh()]);
   },
   payment_verified: async () => {
-    showToast("Admin verified payment! Earnings unlocked & +150 loyalty points credited.", "success");
+    const isKn = KrishiI18n.getSiteLang() === "kn";
+    showToast(isKn ? "ನಿರ್ವಾಹಕರು ಪಾವತಿ ದೃಢೀಕರಿಸಿದ್ದಾರೆ! ಗಳಿಕೆ ಬಿಡುಗಡೆ ಮತ್ತು +150 ಪಾಯಿಂಟ್‌ಗಳು ಲಭಿಸಿವೆ." : "Admin verified payment! Earnings unlocked & +150 loyalty points credited.", "success");
     await Promise.all([loadListings(), loadTransactions(), loadEarnings(), loadRewardsAndEquipment(), farmerNotifCenter.refresh()]);
   },
   notification: () => farmerNotifCenter.refresh(),
@@ -1280,10 +1365,15 @@ function handleVoiceUiAction(data) {
       minInput.value = act.fields.min_price != null ? act.fields.min_price : "";
       if (banner) {
         const missing = act.fields.missing_fields || [];
+        const isKn = KrishiI18n.getSiteLang() === "kn";
         banner.style.display = "block";
         banner.innerHTML = missing.includes("min_price")
-          ? `<strong>Voice Draft Ready (Confirm Required):</strong> Crop &amp; quantity filled. Enter your minimum reserve price (sample reference ≈ ${formatINR(act.fields.suggested_min_price)}) and click <strong>Publish Crop for Live Bidding</strong>.`
-          : `<strong>Voice Draft Ready (Confirm Required):</strong> Review the filled fields and click <strong>Publish Crop for Live Bidding</strong> to confirm.`;
+          ? (isKn
+              ? `<strong>ಧ್ವನಿ ಕರಡು ಸಿದ್ಧವಾಗಿದೆ (ದೃಢೀಕರಣ ಅಗತ್ಯ):</strong> ಬೆಳೆ ಮತ್ತು ಪ್ರಮಾಣ ತುಂಬಲಾಗಿದೆ. ನಿಮ್ಮ ಕನಿಷ್ಠ ಮೀಸಲು ಬೆಲೆಯನ್ನು ನಮೂದಿಸಿ (ಅಂದಾಜು ≈ ${formatINR(act.fields.suggested_min_price)}) ಮತ್ತು <strong>${escapeHtml(KrishiI18n.t("crop.publish_btn"))}</strong> ಒತ್ತಿ.`
+              : `<strong>Voice Draft Ready (Confirm Required):</strong> Crop &amp; quantity filled. Enter your minimum reserve price (sample reference ≈ ${formatINR(act.fields.suggested_min_price)}) and click <strong>Publish Crop for Live Bidding</strong>.`)
+          : (isKn
+              ? `<strong>ಧ್ವನಿ ಕರಡು ಸಿದ್ಧವಾಗಿದೆ (ದೃಢೀಕರಣ ಅಗತ್ಯ):</strong> ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ <strong>${escapeHtml(KrishiI18n.t("crop.publish_btn"))}</strong> ಒತ್ತಿ.`
+              : `<strong>Voice Draft Ready (Confirm Required):</strong> Review the filled fields and click <strong>Publish Crop for Live Bidding</strong> to confirm.`);
       }
       if (!act.fields.min_price) {
         minInput.focus();
@@ -1297,10 +1387,11 @@ function handleVoiceUiAction(data) {
 let lastProfitTextSummary = "";
 
 async function prefillProfitFromListing() {
+  const isKn = KrishiI18n.getSiteLang() === "kn";
   const lid = Number(document.getElementById("profListingSelect").value || 0);
   if (!lid) {
-    document.getElementById("profMandiSource").textContent = "(Estimated)";
-    document.getElementById("profBidSource").textContent = "(Estimated)";
+    document.getElementById("profMandiSource").textContent = KrishiI18n.t("prof.estimated");
+    document.getElementById("profBidSource").textContent = KrishiI18n.t("prof.estimated");
     return;
   }
   const item = farmerListingsCache.find((l) => l.id === lid);
@@ -1312,14 +1403,15 @@ async function prefillProfitFromListing() {
     : Math.round(item.min_price / Math.max(0.1, item.quantity));
   document.getElementById("profDirectBid").value = bidPerUnit;
   document.getElementById("profBidSource").textContent = item.current_highest_bid > 0
-    ? "(Actual Highest Bid)"
-    : "(Listing Min Reserve)";
+    ? (isKn ? "(ನೈಜ ಅತ್ಯಧಿಕ ಬಿಡ್)" : "(Actual Highest Bid)")
+    : (isKn ? "(ಪಟ್ಟಿಯ ಕನಿಷ್ಠ ಮೀಸಲು)" : "(Listing Min Reserve)");
   try {
-    const intel = await apiFetch(`/api/market/intelligence/?crop=${encodeURIComponent(item.crop_name)}&grade=${encodeURIComponent(item.quality_grade)}`);
+    const mode = document.getElementById("intelMode")?.value || "auto";
+    const intel = await apiFetch(`/api/market/intelligence/?crop=${encodeURIComponent(item.crop_name)}&grade=${encodeURIComponent(item.quality_grade)}&mode=${encodeURIComponent(mode)}`);
     document.getElementById("profMandiPrice").value = Math.round(intel.current_avg_modal || 2000);
     document.getElementById("profMandiSource").textContent = intel.observation_count > 0
-      ? "(Seeded Agmarknet Sample)"
-      : "(Reference Estimate)";
+      ? (isKn ? (intel.is_demo_data ? "(ಡೆಮೊ AGMARKNET ದರ)" : "(ಲೈವ್ AGMARKNET ದರ)") : (intel.is_demo_data ? "(Demo Agmarknet Sample)" : "(Live AGMARKNET Rate)"))
+      : (isKn ? "(ಉಲ್ಲೇಖ ಅಂದಾಜು)" : "(Reference Estimate)");
   } catch (err) {
     console.warn("Intel fetch for profit analyzer failed:", err);
   }
@@ -1327,7 +1419,10 @@ async function prefillProfitFromListing() {
 }
 
 function calculateFarmerProfitability() {
+  const _i = KrishiI18n;
+  const isKn = _i.getSiteLang() === "kn";
   const crop = (document.getElementById("profCrop").value || "Crop").trim();
+  const dispCrop = isKn ? _i.tCrop(crop) : crop;
   const qty = Math.max(0, Number(document.getElementById("profQty").value || 0));
   const mandiPrice = Math.max(0, Number(document.getElementById("profMandiPrice").value || 0));
   const directBid = Math.max(0, Number(document.getElementById("profDirectBid").value || 0));
@@ -1345,39 +1440,41 @@ function calculateFarmerProfitability() {
   const directNet = directGross - directExp;
 
   const additionalProfit = directNet - tradNet;
-  let improvementPctText = "N/A";
+  let improvementPctText = isKn ? "ಅನ್ವಯಿಸದು" : "N/A";
   if (tradNet > 0) {
     improvementPctText = `${((additionalProfit / tradNet) * 100).toFixed(1)}%`;
   } else if (additionalProfit > 0) {
-    improvementPctText = "Net Positive Recovery";
+    improvementPctText = isKn ? "ನಿವ್ವಳ ಧನಾತ್ಮಕ ಲಾಭ" : "Net Positive Recovery";
   } else {
     improvementPctText = "0.0%";
   }
 
   const recommended = additionalProfit >= 0
-    ? "AI-KrishiSeva Direct Buyer Bidding"
-    : "Traditional Mandi (Based on Current Inputs)";
+    ? (isKn ? "AI-KrishiSeva ನೇರ ಖರೀದಿದಾರ ಬಿಡ್ಡಿಂಗ್" : "AI-KrishiSeva Direct Buyer Bidding")
+    : (isKn ? "ಸಾಂಪ್ರದಾಯಿಕ ಮಂಡಿ (ಪ್ರಸ್ತುತ ಮಾಹಿತಿ ಆಧಾರದ ಮೇಲೆ)" : "Traditional Mandi (Based on Current Inputs)");
 
+  const grossLbl = isKn ? "ಒಟ್ಟು ಮೊತ್ತ" : "Gross";
+  const expLbl = isKn ? "ವೆಚ್ಚ" : "Expenses";
   document.getElementById("profResultSummary").innerHTML = `
     <div class="grid grid-2" style="gap:10px;">
       <div class="kpi-card" style="box-shadow:none;">
-        <div class="kpi-label">Traditional Mandi Net</div>
+        <div class="kpi-label">${escapeHtml(_i.t("prof.trad_net"))}</div>
         <div class="kpi-value" style="font-size:1.3rem;">${formatINR(tradNet)}</div>
-        <small style="color:var(--muted);">Gross ${formatINR(tradGross)} − Expenses ${formatINR(tradTotalExpenses)}</small>
+        <small style="color:var(--muted);">${grossLbl} ${formatINR(tradGross)} − ${expLbl} ${formatINR(tradTotalExpenses)}</small>
       </div>
       <div class="kpi-card" style="box-shadow:none; border-color:var(--emerald);">
-        <div class="kpi-label">Direct Buyer Net</div>
+        <div class="kpi-label">${escapeHtml(_i.t("prof.direct_net"))}</div>
         <div class="kpi-value" style="font-size:1.3rem; color:var(--emerald);">${formatINR(directNet)}</div>
-        <small style="color:var(--muted);">Gross ${formatINR(directGross)} − Expenses ${formatINR(directExp)}</small>
+        <small style="color:var(--muted);">${grossLbl} ${formatINR(directGross)} − ${expLbl} ${formatINR(directExp)}</small>
       </div>
       <div class="kpi-card" style="box-shadow:none;">
-        <div class="kpi-label">Additional Farmer Profit</div>
+        <div class="kpi-label">${escapeHtml(_i.t("prof.add_profit"))}</div>
         <div class="kpi-value" style="font-size:1.3rem; color:${additionalProfit >= 0 ? 'var(--emerald)' : 'var(--danger)'};">
           ${additionalProfit >= 0 ? '+' : ''}${formatINR(additionalProfit)}
         </div>
       </div>
       <div class="kpi-card" style="box-shadow:none;">
-        <div class="kpi-label">Profit Improvement</div>
+        <div class="kpi-label">${escapeHtml(_i.t("prof.improvement"))}</div>
         <div class="kpi-value" style="font-size:1.3rem; color:${additionalProfit >= 0 ? 'var(--emerald)' : 'var(--danger)'};">
           ${escapeHtml(improvementPctText)}
         </div>
@@ -1390,26 +1487,25 @@ function calculateFarmerProfitability() {
   const directPct = Math.max(0, Math.min(100, Math.round((Math.max(0, directNet) / maxBar) * 100)));
   document.getElementById("profComparisonBars").innerHTML = `
     <div style="margin-bottom:8px;">
-      <div style="display:flex; justify-content:space-between; font-size:0.85rem;"><span>Traditional Mandi Net</span><strong>${formatINR(tradNet)}</strong></div>
+      <div style="display:flex; justify-content:space-between; font-size:0.85rem;"><span>${escapeHtml(_i.t("prof.trad_net"))}</span><strong>${formatINR(tradNet)}</strong></div>
       <div style="background:rgba(255,255,255,0.12); border-radius:999px; height:12px; margin-top:4px; overflow:hidden;">
         <div style="width:${tradPct}%; height:100%; background:#f59e0b;"></div>
       </div>
     </div>
     <div>
-      <div style="display:flex; justify-content:space-between; font-size:0.85rem;"><span>Direct Buyer Net (0% Commission)</span><strong style="color:var(--emerald);">${formatINR(directNet)}</strong></div>
+      <div style="display:flex; justify-content:space-between; font-size:0.85rem;"><span>${isKn ? "ನೇರ ಖರೀದಿದಾರ ನಿವ್ವಳ ಆದಾಯ (0% ಕಮಿಷನ್)" : "Direct Buyer Net (0% Commission)"}</span><strong style="color:var(--emerald);">${formatINR(directNet)}</strong></div>
       <div style="background:rgba(255,255,255,0.12); border-radius:999px; height:12px; margin-top:4px; overflow:hidden;">
         <div style="width:${directPct}%; height:100%; background:linear-gradient(90deg,#16a34a,#4ade80);"></div>
       </div>
     </div>
   `;
 
-  const explanation =
-    `For ${qty} quintals of ${crop}, direct selling gives ${formatINR(directGross)} gross (net ${formatINR(directNet)} after ${formatINR(directExp)} direct expenses), ` +
-    `compared to ${formatINR(tradGross)} gross (net ${formatINR(tradNet)} after ${formatINR(tradTotalExpenses)} transport, loading & commission). ` +
-    `Recommended option: ${recommended}.`;
+  const explanation = isKn
+    ? `${qty} ಕ್ವಿಂಟಾಲ್ ${dispCrop} ಬೆಳೆಗೆ ನೇರ ಮಾರಾಟವು ${formatINR(directGross)} ಒಟ್ಟು ಆದಾಯ (${formatINR(directExp)} ವೆಚ್ಚ ಕಳೆದ ನಂತರ ನಿವ್ವಳ ${formatINR(directNet)}) ನೀಡುತ್ತದೆ; ಸಾಂಪ್ರದಾಯಿಕ ಮಂಡಿಯಲ್ಲಿ ${formatINR(tradGross)} ಒಟ್ಟು ಮೊತ್ತಕ್ಕೆ ${formatINR(tradTotalExpenses)} ವೆಚ್ಚವಾಗಿ ನಿವ್ವಳ ${formatINR(tradNet)} ಸಿಗುತ್ತದೆ. ಶಿಫಾರಸು: ${recommended}.`
+    : `For ${qty} quintals of ${crop}, direct selling gives ${formatINR(directGross)} gross (net ${formatINR(directNet)} after ${formatINR(directExp)} direct expenses), compared to ${formatINR(tradGross)} gross (net ${formatINR(tradNet)} after ${formatINR(tradTotalExpenses)} transport, loading & commission). Recommended option: ${recommended}.`;
   lastProfitTextSummary = explanation;
   document.getElementById("profExplanation").innerHTML =
-    `<strong>Recommended: ${escapeHtml(recommended)}</strong><br>${escapeHtml(explanation)}`;
+    `<strong>${isKn ? "ಶಿಫಾರಸು:" : "Recommended:"} ${escapeHtml(recommended)}</strong><br>${escapeHtml(explanation)}`;
 }
 
 function speakProfitabilitySummary() {
@@ -1433,20 +1529,21 @@ if (voiceBarLang && farmerAiLang) {
 }
 
 async function runVoiceBarCommand(spokenText, actionHint = "") {
-  const lang = voiceBarLang ? voiceBarLang.value : "en";
+  const lang = voiceBarLang ? voiceBarLang.value : (KrishiI18n.getSiteLang() || "en");
+  const mode = document.getElementById("intelMode")?.value || "auto";
   try {
     const data = await apiFetch("/api/ai/chat/", {
       method: "POST",
-      body: { message: spokenText, language: lang, action: actionHint },
+      body: { message: spokenText, language: lang, action: actionHint, mode },
     });
     const fb = document.getElementById("voiceBarFeedback");
     fb.style.display = "block";
-    document.getElementById("voiceBarHeard").textContent = spokenText ? `Heard: "${spokenText}"` : "";
+    document.getElementById("voiceBarHeard").textContent = spokenText ? `${KrishiI18n.t("voice.heard")} "${spokenText}"` : "";
     document.getElementById("voiceBarReply").textContent = data.reply;
     speakOutLoud(data.reply, data.language?.speech_code);
     handleVoiceUiAction(data);
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   }
 }
 
@@ -1455,9 +1552,9 @@ document.getElementById("voiceBarMicBtn").addEventListener("click", () => {
   startVoiceCapture({
     langCode: voiceBarLang.value,
     languages: LANGUAGES,
-    onStart: () => { btn.textContent = "🔴 Listening..."; },
+    onStart: () => { btn.textContent = KrishiI18n.t("voice.listening"); },
     onResult: (transcript) => { runVoiceBarCommand(transcript); },
-    onEnd: () => { btn.textContent = "🎤 Tap & Speak"; },
+    onEnd: () => { btn.textContent = KrishiI18n.t("voice.tap_speak"); },
   });
 });
 
@@ -1473,24 +1570,42 @@ function startVoiceListingCapture() {
     hi: "कृपया अपनी फसल, मात्रा और कीमत बोलें, जैसे: 10 क्विंटल टमाटर 22000 में बेचो",
     kn: "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಬೆಳೆ, ಪ್ರಮಾಣ ಮತ್ತು ಬೆಲೆ ಹೇಳಿ, ಉದಾಹರಣೆಗೆ: 10 ಕ್ವಿಂಟಾಲ್ ಟೊಮೆಟೊ 22000 ರೂಪಾಯಿಗೆ ಮಾರಾಟ",
   };
-  const selected = LANGUAGES.find((l) => l.code === lang);
   showToast(promptHints[lang] || promptHints.en, "info");
   startVoiceCapture({
     langCode: lang,
     languages: LANGUAGES,
     onStart: () => {
-      if (fillBtn) fillBtn.textContent = "🔴 Listening...";
-      document.getElementById("voiceBarMicBtn").textContent = "🔴 Listening...";
+      if (fillBtn) fillBtn.textContent = KrishiI18n.t("voice.listening");
+      document.getElementById("voiceBarMicBtn").textContent = KrishiI18n.t("voice.listening");
     },
     onResult: (transcript) => {
       runVoiceBarCommand(transcript, "voice_list");
     },
     onEnd: () => {
-      if (fillBtn) fillBtn.textContent = "🎤 Fill by Voice";
-      document.getElementById("voiceBarMicBtn").textContent = "🎤 Tap & Speak";
+      if (fillBtn) fillBtn.textContent = KrishiI18n.t("crop.fill_voice");
+      document.getElementById("voiceBarMicBtn").textContent = KrishiI18n.t("voice.tap_speak");
     },
   });
 }
+
+window.addEventListener("krishiLangChange", () => {
+  renderFarmerCategoryDropdowns();
+  renderFarmerListingsGrid();
+  renderProfListingDropdown();
+  if (lastSelectedListingDetail) {
+    const isModalOpen = document.getElementById("inspectBidsModal")?.classList.contains("open");
+    renderSelectedListingDetail(lastSelectedListingDetail, Boolean(isModalOpen));
+  }
+  renderWithdrawHistory();
+  renderFarmerTxTable();
+  renderMarketIntelViews();
+  renderRewardsAndEquipment();
+  calculateFarmerProfitability();
+  if (activeEquipItem) {
+    recalcEquipmentTotal();
+  }
+  farmerNotifCenter.refresh();
+});
 
 initAIAssistantWidget("farmerAi", LANGUAGES, handleVoiceUiAction);
 </script>

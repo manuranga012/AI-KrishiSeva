@@ -1,34 +1,44 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{{ role_title }} — AI-KrishiSeva{% endblock %}
+
+{% block head_i18n %}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Kannada:wght@400;600;700;800&display=swap">
+{% endblock %}
+
+{% block lang_switcher %}
+{% include "partials/lang_switcher.html" %}
+{% endblock %}
 
 {% block content %}
 <div class="container" style="max-width: 520px; padding: 38px 20px;">
   <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <span class="pill {% if role == 'farmer' %}pill-green{% else %}pill-amber{% endif %}">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+      <span class="pill {% if role == 'farmer' %}pill-green{% else %}pill-amber{% endif %}" data-i18n="{% if role == 'farmer' %}auth.farmer_portal{% else %}auth.buyer_portal{% endif %}">
         {{ role|upper }} PORTAL
       </span>
       {% if role == 'farmer' %}
-        <span class="pill pill-green">Free • ₹0 Fee</span>
+        <span class="pill pill-green" data-i18n="auth.farmer_free_badge">Free • ₹0 Fee</span>
       {% else %}
-        <span class="pill pill-gray">Wallet Optional Until Purchase</span>
+        <span class="pill pill-gray" data-i18n="auth.buyer_wallet_badge">Wallet Optional Until Purchase</span>
       {% endif %}
     </div>
 
-    <h1 style="margin:6px 0 6px; font-size:1.55rem;">
+    <h1 style="margin:6px 0 6px; font-size:1.55rem;"
+        data-i18n="{% if mode == 'register' %}{% if role == 'farmer' %}auth.register_farmer_heading{% else %}auth.register_buyer_heading{% endif %}{% else %}{% if role == 'farmer' %}auth.login_farmer_heading{% else %}auth.login_buyer_heading{% endif %}{% endif %}">
       {% if mode == 'register' %}
         Create {{ role|title }} Account
       {% else %}
         {{ role|title }} Sign In
       {% endif %}
     </h1>
-    <p style="color:var(--muted); font-size:0.92rem; margin-top:0;">
+    <p style="color:var(--muted); font-size:0.92rem; margin-top:0;" data-i18n="auth.subtitle">
       Aadhaar-verified authentication: enter your Mobile Number and 12-digit Aadhaar Card Number to receive an OTP.
     </p>
 
     <div class="alert-banner alert-info" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
       <div style="display:flex; align-items:center; gap:8px;">
-        <span style="font-weight:700;">Voice Guide:</span>
+        <span style="font-weight:700;" data-i18n="auth.voice_guide">Voice Guide:</span>
         <select id="authHelpLang" class="form-control" style="width:auto; padding:5px 8px; font-size:0.84rem;">
           <option value="en">English</option>
           <option value="hi">हिन्दी (Hindi)</option>
@@ -36,18 +46,18 @@
         </select>
       </div>
       <div style="display:flex; gap:6px;">
-        <button type="button" id="authVoiceHelpBtn" class="btn btn-primary btn-sm">Listen Instructions</button>
-        <button type="button" class="btn btn-danger btn-sm" onclick="stopVoicePlayback()">Stop</button>
+        <button type="button" id="authVoiceHelpBtn" class="btn btn-primary btn-sm" data-i18n="auth.listen_instructions">Listen Instructions</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="stopVoicePlayback()" data-i18n="auth.stop">Stop</button>
       </div>
     </div>
 
     {% if sandbox_mode and mode == 'login' %}
-      <div class="alert-banner alert-info" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+      <div class="alert-banner alert-info" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
         <div>
-          <strong>Demo {{ role|title }}:</strong><br>
-          Mobile: <code>{{ demo_mobile }}</code> | Aadhaar: <code>{{ demo_aadhaar }}</code>
+          <strong data-i18n="{% if role == 'farmer' %}auth.demo_farmer{% else %}auth.demo_buyer{% endif %}">Demo {{ role|title }}:</strong><br>
+          <span data-i18n="auth.mobile_short">Mobile:</span> <code>{{ demo_mobile }}</code> | <span data-i18n="auth.aadhaar_short">Aadhaar:</span> <code>{{ demo_aadhaar }}</code>
         </div>
-        <button type="button" id="fillDemoBtn" class="btn btn-outline btn-sm">Fill Demo</button>
+        <button type="button" id="fillDemoBtn" class="btn btn-outline btn-sm" data-i18n="auth.fill_demo">Fill Demo</button>
       </div>
     {% endif %}
 
@@ -56,21 +66,21 @@
     <form id="authForm">
       {% if mode == 'register' %}
       <div class="form-group">
-        <label class="form-label" for="fullName">Full Name *</label>
-        <input id="fullName" class="form-control" type="text" placeholder="e.g., Ramesh Gowda" required>
+        <label class="form-label" for="fullName" data-i18n="auth.full_name_label">Full Name *</label>
+        <input id="fullName" class="form-control" type="text" placeholder="e.g., Ramesh Gowda" data-i18n-placeholder="auth.full_name_ph" required>
       </div>
       {% if role == 'buyer' %}
       <div class="form-group">
-        <label class="form-label" for="businessName">Business / Mandi Name</label>
-        <input id="businessName" class="form-control" type="text" placeholder="e.g., Kaveri Agro Traders">
+        <label class="form-label" for="businessName" data-i18n="auth.business_name_label">Business / Mandi Name</label>
+        <input id="businessName" class="form-control" type="text" placeholder="e.g., Kaveri Agro Traders" data-i18n-placeholder="auth.business_name_ph">
       </div>
       {% endif %}
       <div class="form-group">
-        <label class="form-label" for="location">District / Mandi Location</label>
-        <input id="location" class="form-control" type="text" placeholder="e.g., Shivamogga, Karnataka">
+        <label class="form-label" for="location" data-i18n="auth.location_label">District / Mandi Location</label>
+        <input id="location" class="form-control" type="text" placeholder="e.g., Shivamogga, Karnataka" data-i18n-placeholder="auth.location_ph">
       </div>
       <div class="form-group">
-        <label class="form-label" for="prefLang">Preferred Language</label>
+        <label class="form-label" for="prefLang" data-i18n="auth.pref_lang_label">Preferred Language</label>
         <select id="prefLang" class="form-control">
           {% for lang in languages %}
             <option value="{{ lang.code }}">{{ lang.name }} ({{ lang.native }})</option>
@@ -80,27 +90,28 @@
       {% endif %}
 
       <div class="form-group">
-        <label class="form-label" for="mobile">Mobile Number (10 digits) *</label>
+        <label class="form-label" for="mobile" data-i18n="auth.mobile_label">Mobile Number (10 digits) *</label>
         <input id="mobile" class="form-control" type="tel" maxlength="10" placeholder="9876543210" required>
       </div>
 
       <div class="form-group">
-        <label class="form-label" for="aadhaar">Aadhaar Card Number (12 digits) *</label>
+        <label class="form-label" for="aadhaar" data-i18n="auth.aadhaar_label">Aadhaar Card Number (12 digits) *</label>
         <input id="aadhaar" class="form-control" type="text" maxlength="14" placeholder="234567890123" required>
-        <small style="color:var(--muted);">Stored securely as salted SHA-256 hash; only last 4 digits are displayed.</small>
+        <small style="color:var(--muted);" data-i18n="auth.aadhaar_note">Stored securely as salted SHA-256 hash; only last 4 digits are displayed.</small>
       </div>
 
       <div id="otpStep" style="display:none;">
         <div class="form-group">
-          <label class="form-label" for="otpInput">Enter 6-Digit OTP *</label>
+          <label class="form-label" for="otpInput" data-i18n="auth.otp_label">Enter 6-Digit OTP *</label>
           <input id="otpInput" class="form-control" type="text" maxlength="6" placeholder="123456">
         </div>
-        <button type="button" id="verifyOtpBtn" class="btn {% if role == 'farmer' %}btn-primary{% else %}btn-amber{% endif %}" style="width:100%;">
+        <button type="button" id="verifyOtpBtn" class="btn {% if role == 'farmer' %}btn-primary{% else %}btn-amber{% endif %}" style="width:100%;"
+                data-i18n="{% if role == 'farmer' %}auth.verify_farmer_btn{% else %}auth.verify_buyer_btn{% endif %}">
           Verify OTP & Enter {{ role|title }} Dashboard
         </button>
       </div>
 
-      <button type="button" id="requestOtpBtn" class="btn {% if role == 'farmer' %}btn-primary{% else %}btn-amber{% endif %}" style="width:100%;">
+      <button type="button" id="requestOtpBtn" class="btn {% if role == 'farmer' %}btn-primary{% else %}btn-amber{% endif %}" style="width:100%;" data-i18n="auth.request_otp">
         Request OTP
       </button>
     </form>
@@ -108,23 +119,51 @@
     <hr style="border:none; border-top:1px solid var(--border); margin:18px 0;">
     <div style="display:flex; justify-content:space-between; font-size:0.88rem; flex-wrap:wrap; gap:8px;">
       {% if mode == 'login' %}
-        <a href="/register/{{ role }}/" style="color:var(--emerald); font-weight:600;">New {{ role|title }}? Register here</a>
+        <a href="/register/{{ role }}/" style="color:var(--emerald); font-weight:600;" data-i18n="{% if role == 'farmer' %}auth.new_farmer_link{% else %}auth.new_buyer_link{% endif %}">
+          New {{ role|title }}? Register here
+        </a>
       {% else %}
-        <a href="/login/{{ role }}/" style="color:var(--emerald); font-weight:600;">Already registered? Sign In</a>
+        <a href="/login/{{ role }}/" style="color:var(--emerald); font-weight:600;" data-i18n="auth.already_registered">
+          Already registered? Sign In
+        </a>
       {% endif %}
-      <a href="/" style="color:var(--muted);">Back to Home</a>
+      <a href="/" style="color:var(--muted);" data-i18n="auth.back_home">Back to Home</a>
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block i18n_scripts %}
+<script src="{% static 'js/i18n_kn_en.js' %}"></script>
 {% endblock %}
 
 {% block scripts %}
 <script>
 const role = "{{ role }}";
 const mode = "{{ mode }}";
+let lastOtpData = null;
+
+function renderOtpBanner() {
+  if (!lastOtpData) return;
+  const otpBox = document.getElementById("otpBox");
+  const verTxt = KrishiI18n.t("auth.aadhaar_verified");
+  const sbTxt = KrishiI18n.t("auth.sandbox_otp");
+  const sentTxt = KrishiI18n.t("auth.otp_mobile_msg");
+  otpBox.style.display = "block";
+  otpBox.innerHTML = `${escapeHtml(verTxt)} (${escapeHtml(lastOtpData.masked_aadhaar)}). ` +
+    (lastOtpData.sandbox_otp ? `<strong>${escapeHtml(sbTxt)}: <code>${escapeHtml(lastOtpData.sandbox_otp)}</code></strong>` : escapeHtml(sentTxt));
+}
+
+window.addEventListener("krishiLangChange", () => {
+  renderOtpBanner();
+  const reqBtn = document.getElementById("requestOtpBtn");
+  if (lastOtpData && reqBtn) {
+    reqBtn.textContent = KrishiI18n.t("auth.resend_otp");
+  }
+});
 
 document.getElementById("authVoiceHelpBtn").addEventListener("click", async () => {
-  const lang = document.getElementById("authHelpLang").value || "en";
+  const lang = document.getElementById("authHelpLang").value || KrishiI18n.getSiteLang() || "en";
   try {
     const res = await apiFetch("/api/ai/chat/", {
       method: "POST",
@@ -133,7 +172,7 @@ document.getElementById("authVoiceHelpBtn").addEventListener("click", async () =
     speakOutLoud(res.reply, res.language?.speech_code);
     showToast(res.reply, "info");
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   }
 });
 
@@ -148,35 +187,53 @@ if (fillBtn) {
 document.getElementById("requestOtpBtn").addEventListener("click", async () => {
   const mobile = document.getElementById("mobile").value.trim();
   const aadhaar_number = document.getElementById("aadhaar").value.trim();
+  if (!/^\d{10}$/.test(mobile)) {
+    showToast(KrishiI18n.t("auth.val_mobile"), "error");
+    return;
+  }
+  const aadhaarDigits = aadhaar_number.replace(/\D/g, "");
+  if (aadhaarDigits.length !== 12) {
+    showToast(KrishiI18n.t("auth.val_aadhaar"), "error");
+    return;
+  }
+  if (mode === "register" && !document.getElementById("fullName").value.trim()) {
+    showToast(KrishiI18n.t("auth.val_name"), "error");
+    return;
+  }
   try {
     const data = await apiFetch("/api/auth/request-otp/", {
       method: "POST",
       body: { role, mode, mobile, aadhaar_number },
     });
-    const otpBox = document.getElementById("otpBox");
-    otpBox.style.display = "block";
-    otpBox.innerHTML = `Aadhaar verified (${escapeHtml(data.masked_aadhaar)}). ` +
-      (data.sandbox_otp ? `<strong>Sandbox OTP: <code>${escapeHtml(data.sandbox_otp)}</code></strong>` : "OTP sent to your mobile.");
+    lastOtpData = data;
+    renderOtpBanner();
     if (data.sandbox_otp) {
       document.getElementById("otpInput").value = data.sandbox_otp;
     }
     document.getElementById("otpStep").style.display = "block";
-    document.getElementById("requestOtpBtn").textContent = "Resend OTP";
-    document.getElementById("requestOtpBtn").className = "btn btn-outline";
-    document.getElementById("requestOtpBtn").style.marginTop = "10px";
-    showToast("OTP sent!", "success");
+    const reqBtn = document.getElementById("requestOtpBtn");
+    reqBtn.setAttribute("data-i18n", "auth.resend_otp");
+    reqBtn.textContent = KrishiI18n.t("auth.resend_otp");
+    reqBtn.className = "btn btn-outline";
+    reqBtn.style.marginTop = "10px";
+    showToast(KrishiI18n.t("auth.otp_sent_toast"), "success");
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   }
 });
 
 document.getElementById("verifyOtpBtn").addEventListener("click", async () => {
+  const otpVal = document.getElementById("otpInput").value.trim();
+  if (!/^\d{6}$/.test(otpVal)) {
+    showToast(KrishiI18n.t("auth.val_otp"), "error");
+    return;
+  }
   const payload = {
     role,
     mode,
     mobile: document.getElementById("mobile").value.trim(),
     aadhaar_number: document.getElementById("aadhaar").value.trim(),
-    otp: document.getElementById("otpInput").value.trim(),
+    otp: otpVal,
   };
   if (mode === "register") {
     payload.full_name = document.getElementById("fullName").value.trim();
@@ -187,13 +244,13 @@ document.getElementById("verifyOtpBtn").addEventListener("click", async () => {
   }
   try {
     const res = await apiFetch("/api/auth/verify-otp/", { method: "POST", body: payload });
-    showToast("Authenticated! Redirecting...", "success");
+    showToast(KrishiI18n.t("auth.auth_success_toast"), "success");
     const nextUrl = "{{ next_url|escapejs }}";
     const safePrefixes = role === "farmer" ? ["/farmer/", "/invoices/", "/api/docs/"] : ["/buyer/", "/invoices/", "/api/docs/"];
     const useNext = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") && safePrefixes.some((p) => nextUrl.startsWith(p));
     window.location.href = useNext ? nextUrl : res.redirect_url;
   } catch (err) {
-    showToast(err.message, "error");
+    showToast(KrishiI18n.tError(err.message), "error");
   }
 });
 </script>

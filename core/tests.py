@@ -1508,3 +1508,72 @@ class AgriConnectEndToEndTests(TestCase):
 
         # Verify management command --show-schedule exits cleanly
         call_command("sync_market_prices", show_schedule=True)
+
+    def test_bilingual_kn_en_farmer_login_register_only(self):
+        import re
+
+        anon_c = Client()
+        # 1. Login & Registration pages have language switcher & i18n module
+        for path in ("/login/farmer/", "/register/farmer/", "/login/buyer/", "/register/buyer/"):
+            resp = anon_c.get(path)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b'id="siteLangSelect"', resp.content)
+            self.assertIn("ಕನ್ನಡ (Kannada)".encode("utf-8"), resp.content)
+            self.assertIn(b"i18n_kn_en.js", resp.content)
+            self.assertIn(b"Noto+Sans+Kannada", resp.content)
+
+        # 2. Landing, Admin Login, and API Docs do NOT enable the bilingual switcher
+        for path in ("/", "/login/admin/", "/api/docs/"):
+            resp = anon_c.get(path)
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotIn(b'id="siteLangSelect"', resp.content)
+            self.assertNotIn(b"i18n_kn_en.js", resp.content)
+
+        # 3. Farmer Dashboard enables switcher; Buyer & Admin Dashboards remain strictly untranslated
+        farmer_c = Client()
+        buyer_c = Client()
+        admin_c = Client()
+        self._register_otp_user(farmer_c, "farmer", "9876522221", "234567890123", "Kannada UI Farmer")
+        self._register_otp_user(buyer_c, "buyer", "9845222229", "345678901234", "Untouched Buyer")
+        admin_c.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+
+        f_resp = farmer_c.get("/farmer/dashboard/")
+        self.assertEqual(f_resp.status_code, 200)
+        self.assertIn(b'id="siteLangSelect"', f_resp.content)
+        self.assertIn(b"i18n_kn_en.js", f_resp.content)
+        self.assertIn(b"Noto+Sans+Kannada", f_resp.content)
+
+        b_resp = buyer_c.get("/buyer/dashboard/")
+        self.assertEqual(b_resp.status_code, 200)
+        self.assertNotIn(b'id="siteLangSelect"', b_resp.content)
+        self.assertNotIn(b"i18n_kn_en.js", b_resp.content)
+
+        a_resp = admin_c.get("/admin/dashboard/")
+        self.assertEqual(a_resp.status_code, 200)
+        self.assertNotIn(b'id="siteLangSelect"', a_resp.content)
+        self.assertNotIn(b"i18n_kn_en.js", a_resp.content)
+
+        # 4. Verify every data-i18n key used in Login, Register & Farmer HTML exists in i18n_kn_en.js
+        i18n_js = (Path(settings.BASE_DIR) / "static" / "js" / "i18n_kn_en.js").read_text(encoding="utf-8")
+        self.assertIn("ai_krishiseva_lang", i18n_js)
+        self.assertIn("ಕೊಬ್ಬರಿ", i18n_js)
+        self.assertIn("ರಾಗಿ", i18n_js)
+
+        for html_bytes in (
+            anon_c.get("/login/farmer/").content,
+            anon_c.get("/register/farmer/").content,
+            f_resp.content,
+        ):
+            html_str = html_bytes.decode("utf-8")
+            keys = set(re.findall(r'data-i18n(?:-[a-z]+)?="([a-z0-9_.]+)"', html_str))
+            self.assertGreater(len(keys), 15)
+            for k in keys:
+                self.assertEqual(
+                    len(re.findall(rf'"{re.escape(k)}"\s*:', i18n_js)),
+                    2,
+                    f"Missing EN or KN translation entry for key '{k}' in i18n_kn_en.js",
+                )
