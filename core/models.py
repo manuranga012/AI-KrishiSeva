@@ -318,20 +318,22 @@ class EquipmentOrder(models.Model):
 
 
 class MarketPriceRecord(models.Model):
-    """Historical mandi price dataset (Agmarknet / data.gov.in / eNAM / Sujala LRI)."""
+    """Historical mandi price dataset (AGMARKNET / data.gov.in live feed or flagged demo sample)."""
 
     crop_name = models.CharField(max_length=80, db_index=True)
     variety = models.CharField(max_length=80, blank=True, default="FAQ")
+    grade = models.CharField(max_length=40, blank=True, default="FAQ")
     mandi_name = models.CharField(max_length=100, db_index=True)
     district = models.CharField(max_length=80, blank=True, default="")
     state = models.CharField(max_length=60, default="Karnataka")
     min_price = models.DecimalField(max_digits=10, decimal_places=2)
     max_price = models.DecimalField(max_digits=10, decimal_places=2)
     modal_price = models.DecimalField(max_digits=10, decimal_places=2)
-    arrival_tonnes = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("25.00"))
+    arrival_tonnes = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, default=None)
+    raw_arrival_unit = models.CharField(max_length=24, blank=True, default="Tonnes")
     unit = models.CharField(max_length=24, default="INR/Quintal")
     price_date = models.DateField(db_index=True)
-    source = models.CharField(max_length=60, default="Agmarknet (Demo Sample)")
+    source = models.CharField(max_length=80, default="Agmarknet (Demo Sample)")
     is_demo = models.BooleanField(default=True, db_index=True)
     fetched_at = models.DateTimeField(auto_now=True)
 
@@ -339,10 +341,12 @@ class MarketPriceRecord(models.Model):
         ordering = ["-price_date", "crop_name"]
         indexes = [
             models.Index(fields=["crop_name", "mandi_name", "-price_date"]),
+            models.Index(fields=["is_demo", "crop_name", "-price_date"]),
+            models.Index(fields=["is_demo", "state", "district", "mandi_name"]),
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=["crop_name", "variety", "mandi_name", "price_date", "source"],
+                fields=["crop_name", "variety", "grade", "mandi_name", "price_date", "source"],
                 name="unique_daily_mandi_price_record",
             )
         ]
@@ -434,3 +438,32 @@ class SearchQueryStat(models.Model):
 
     def __str__(self) -> str:
         return f"{self.keyword} ({self.search_count})"
+
+
+class MarketSyncLog(models.Model):
+    """Audit and freshness log for scheduled or manual AGMARKNET / data.gov.in sync runs."""
+
+    class Status(models.TextChoices):
+        OK = "ok", "Success"
+        NOT_CONFIGURED = "not_configured", "API Key Not Configured"
+        RATE_LIMITED = "rate_limited", "Rate Limited (HTTP 429)"
+        ERROR = "error", "API / Network Error"
+
+    source_name = models.CharField(max_length=80, default="data.gov.in / AGMARKNET Live")
+    resource_id = models.CharField(max_length=64, blank=True, default="35985678-0d79-46b4-9ed6-6f13308a1d24")
+    state_filter = models.CharField(max_length=60, blank=True, default="")
+    commodity_filter = models.CharField(max_length=80, blank=True, default="")
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.NOT_CONFIGURED)
+    records_fetched = models.PositiveIntegerField(default=0)
+    records_inserted = models.PositiveIntegerField(default=0)
+    records_updated = models.PositiveIntegerField(default=0)
+    records_skipped = models.PositiveIntegerField(default=0)
+    message = models.TextField(blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-started_at"]
+
+    def __str__(self) -> str:
+        return f"{self.source_name} [{self.status}] +{self.records_inserted}/~{self.records_updated}"

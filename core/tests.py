@@ -7,14 +7,18 @@ equipment discounts, ML forecasting, and multilingual AI.
 
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
+import urllib.error
 from django.conf import settings
+from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from PIL import Image
 
-from core.models import AdminAuditLog, Bid, CropCategory, CropListing, CropSubcategory, EquipmentItem, MarketPriceRecord, Notification, Transaction, User
+from core.models import AdminAuditLog, Bid, CropCategory, CropListing, CropSubcategory, EquipmentItem, MarketPriceRecord, MarketSyncLog, Notification, Transaction, User
 from core.realtime import event_bus
 from core.services import award_points, serialize_listing
+from ai_ml.market_sync import sync_market_prices
 
 
 def _make_test_image(name="proof.png") -> SimpleUploadedFile:
@@ -1329,3 +1333,178 @@ class AgriConnectEndToEndTests(TestCase):
             self.assertIn(b"renderCropImageTag", a_html)
         finally:
             temp_file.unlink(missing_ok=True)
+
+    def test_live_agmarknet_sync_mode_separation_filters_and_failures(self):
+        admin_c = Client()
+        buyer_c = Client()
+        farmer_c = Client()
+        admin_c.post(
+            "/api/auth/admin-login/",
+            data={"username": "admin_test", "password": "StrongAdminPassword1!"},
+            content_type="application/json",
+        )
+        self._register_otp_user(buyer_c, "buyer", "9845911111", "345678901234", "Live Mode Buyer")
+        self._register_otp_user(farmer_c, "farmer", "9876511111", "234567890123", "Live Mode Farmer")
+
+        # 1. Before any live sync, ?mode=live must clearly state unavailable without inventing a price
+        empty_live = buyer_c.get("/api/market/intelligence/?crop=Copra&mode=live").json()
+        self.assertTrue(empty_live["live_unavailable"])
+        self.assertFalse(empty_live["forecast_available"])
+        self.assertFalse(empty_live["is_demo_data"])
+        self.assertEqual(empty_live["data_mode_label"], "LIVE DATA")
+        self.assertIsNone(empty_live["current_observed_modal"])
+        self.assertIsNone(empty_live["predicted_modal_price"])
+
+        ai_unavail = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "What is today's copra price in Arsikere?", "language": "en", "mode": "live"},
+            content_type="application/json",
+        ).json()
+        self.assertTrue(ai_unavail["live_unavailable"])
+        self.assertIn("unavailable", ai_unavail["reply"].lower())
+
+        # 2. Simulate official data.gov.in API failure (HTTP 429 & network error) -> no invented live data
+        def fail_429(req, timeout=15):
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+
+        with patch.dict("os.environ", {"DATA_GOV_IN_API_KEY": "secret-test-key-xyz"}):
+            res_429 = sync_market_prices(state_filter="Karnataka", include_demo_refresh=False, urlopen_fn=fail_429)
+            self.assertEqual(res_429["live_api_status"], "rate_limited")
+            self.assertEqual(MarketPriceRecord.objects.filter(is_demo=False).count(), 0)
+            self.assertNotIn("secret-test-key-xyz", res_429["live_message"])
+
+        # 3. Mock valid data.gov.in API response (mixed TitleCase/lowercase, duplicates & invalid rows)
+        class _FakeResp:
+            def __init__(self, payload_dict):
+                self._raw = __import__("json").dumps(payload_dict).encode("utf-8")
+
+            def read(self):
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        mock_records = {
+            "total": 7,
+            "records": [
+                {
+                    "State": "Karnataka",
+                    "District": "Hassan",
+                    "Market": "Arsikere APMC",
+                    "Commodity": "Copra",
+                    "Variety": "Ball Copra",
+                    "Grade": "FAQ",
+                    "Arrival_Date": "01/12/2026",
+                    "Min_Price": "10200",
+                    "Max_Price": "11000",
+                    "Modal_Price": "10650",
+                },
+                {
+                    "state": "Karnataka",
+                    "district": "Tumakuru",
+                    "market": "Tiptur APMC",
+                    "commodity": "Copra",
+                    "variety": "Ball Copra",
+                    "grade": "FAQ",
+                    "arrival_date": "01/12/2026",
+                    "min_price": "10800",
+                    "max_price": "11600",
+                    "modal_price": "11250",
+                    "arrivals": "48.5",
+                },
+                # Historical days for Ragi in Tumakuru to verify time-series ML forecast (>= 5 points)
+                {"State": "Karnataka", "District": "Tumakuru", "Market": "Tumakuru APMC", "Commodity": "Ragi", "Variety": "Local Red", "Grade": "FAQ", "Arrival_Date": "25/11/2026", "Min_Price": "3600", "Max_Price": "3900", "Modal_Price": "3780"},
+                {"State": "Karnataka", "District": "Tumakuru", "Market": "Tumakuru APMC", "Commodity": "Ragi", "Variety": "Local Red", "Grade": "FAQ", "Arrival_Date": "26/11/2026", "Min_Price": "3620", "Max_Price": "3920", "Modal_Price": "3810"},
+                {"State": "Karnataka", "District": "Tumakuru", "Market": "Tumakuru APMC", "Commodity": "Ragi", "Variety": "Local Red", "Grade": "FAQ", "Arrival_Date": "27/11/2026", "Min_Price": "3650", "Max_Price": "3950", "Modal_Price": "3840"},
+                {"State": "Karnataka", "District": "Tumakuru", "Market": "Tumakuru APMC", "Commodity": "Ragi", "Variety": "Local Red", "Grade": "FAQ", "Arrival_Date": "28/11/2026", "Min_Price": "3690", "Max_Price": "3990", "Modal_Price": "3890"},
+                {"State": "Karnataka", "District": "Tumakuru", "Market": "Tumakuru APMC", "Commodity": "Ragi", "Variety": "Local Red", "Grade": "FAQ", "Arrival_Date": "29/11/2026", "Min_Price": "3720", "Max_Price": "4040", "Modal_Price": "3940"},
+                # Invalid records that must be cleaned/skipped
+                {"State": "Karnataka", "Market": "Bad Mandi", "Commodity": "Copra", "Arrival_Date": "bad-date", "Modal_Price": "9000"},
+                {"State": "Karnataka", "Market": "Zero Mandi", "Commodity": "Copra", "Arrival_Date": "01/12/2026", "Modal_Price": "0"},
+            ],
+        }
+
+        def ok_fetch(req, timeout=15):
+            return _FakeResp(mock_records)
+
+        with patch.dict("os.environ", {"DATA_GOV_IN_API_KEY": "valid-test-key", "DATA_GOV_IN_RESOURCE_ID": "35985678-0d79-46b4-9ed6-6f13308a1d24"}):
+            sync_ok = sync_market_prices(state_filter="Karnataka", include_demo_refresh=False, urlopen_fn=ok_fetch)
+            self.assertEqual(sync_ok["live_api_status"], "ok")
+            self.assertEqual(sync_ok["live_inserted"], 7)
+            self.assertEqual(sync_ok["live_skipped"], 2)
+
+            # Repeat sync updates without creating duplicate rows
+            sync_dup = sync_market_prices(state_filter="Karnataka", include_demo_refresh=False, urlopen_fn=ok_fetch)
+            self.assertEqual(sync_dup["live_inserted"], 0)
+            self.assertEqual(sync_dup["live_updated"], 7)
+            self.assertEqual(MarketPriceRecord.objects.filter(is_demo=False).count(), 7)
+
+        # Arsikere Copra record has no arrival tonnage in API -> must stay None (not invented 25.00)
+        ars_rec = MarketPriceRecord.objects.get(is_demo=False, crop_name="Copra", mandi_name="Arsikere APMC")
+        self.assertIsNone(ars_rec.arrival_tonnes)
+
+        # 4. Permitted CSV file import via /api/market/sync/ + State/District/Market filters + Live vs Demo isolation
+        csv_content = (
+            "State,District,Market,Commodity,Variety,Grade,Arrival_Date,Min_Price,Max_Price,Modal_Price\n"
+            "Karnataka,Hassan,Hassan APMC,Ragi,Hybrid,FAQ,30/11/2026,3400,3700,3560\n"
+        ).encode("utf-8")
+        csv_upload = SimpleUploadedFile("agmarknet.csv", csv_content, content_type="text/csv")
+        imp_res = admin_c.post("/api/market/sync/", data={"file": csv_upload})
+        self.assertEqual(imp_res.status_code, 200, imp_res.content)
+        self.assertEqual(imp_res.json()["live_inserted"], 1)
+
+        # Filter Ragi by District=Tumakuru in live mode -> predicts cleanly from live Tumakuru history (>=5 obs)
+        live_ragi = buyer_c.get("/api/market/intelligence/?crop=Ragi&mode=live&state=Karnataka&district=Tumakuru").json()
+        self.assertFalse(live_ragi["is_demo_data"])
+        self.assertEqual(live_ragi["data_mode_label"], "LIVE DATA")
+        self.assertTrue(live_ragi["forecast_available"])
+        self.assertTrue(all(not r["is_demo"] for r in live_ragi["records_table"]))
+        self.assertTrue(all(r["district"] == "Tumakuru" for r in live_ragi["records_table"]))
+
+        # Switch to Demo mode -> returns only demo rows, never mixing live rows
+        admin_c.post("/api/market/sync/", data={"state": "Karnataka", "include_demo_refresh": True}, content_type="application/json")
+        demo_copra = buyer_c.get("/api/market/intelligence/?crop=Copra&mode=demo").json()
+        self.assertTrue(demo_copra["is_demo_data"])
+        self.assertEqual(demo_copra["data_mode_label"], "DEMO DATA")
+        self.assertTrue(all(r["is_demo"] for r in demo_copra["records_table"]))
+        self.assertNotEqual(demo_copra["current_observed_modal"], 11250.0)
+
+        # 5. Live Kannada & English AI responses include district, min/max/modal, highest market, source & update time
+        kn_live = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "ಅರಸೀಕೆರೆ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕೊಪ್ಪರಿ ಬೆಲೆ ಎಷ್ಟು?", "language": "kn", "mode": "live"},
+            content_type="application/json",
+        ).json()
+        self.assertEqual(kn_live["data_mode"], "live")
+        self.assertIn("10,650", kn_live["reply"])
+        self.assertIn("Hassan", kn_live["reply"])
+        self.assertIn("Tiptur", kn_live["reply"])
+        self.assertIn("LIVE DATA", kn_live["reply"])
+
+        en_hi = buyer_c.post(
+            "/api/ai/chat/",
+            data={"message": "Which market has the highest ragi price?", "language": "en", "mode": "live"},
+            content_type="application/json",
+        ).json()
+        self.assertIn("Tumakuru", en_hi["reply"])
+        self.assertIn("3,940", en_hi["reply"])
+        self.assertIn("LIVE DATA", en_hi["reply"])
+
+        # 6. /api/market/status/ & Dashboards expose source status & mode switcher without leaking secrets
+        with patch.dict("os.environ", {"DATA_GOV_IN_API_KEY": "super-secret-api-key-999"}):
+            status_json = farmer_c.get("/api/market/status/").json()
+            self.assertTrue(status_json["api_key_configured"])
+            self.assertEqual(status_json["resource_id"], "35985678-0d79-46b4-9ed6-6f13308a1d24")
+            self.assertFalse(status_json["enam_investigation"]["open_public_api_available"])
+            self.assertNotIn("super-secret-api-key-999", str(status_json))
+
+        for path in ("/farmer/dashboard/", "/buyer/dashboard/", "/admin/dashboard/"):
+            resp = (farmer_c if "farmer" in path else buyer_c if "buyer" in path else admin_c).get(path)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b"AGMARKNET", resp.content)
+
+        # Verify management command --show-schedule exits cleanly
+        call_command("sync_market_prices", show_schedule=True)

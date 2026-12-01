@@ -20,9 +20,9 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_GET, require_http_methods
 
 from ai_ml.ai_agent import _detect_crop, generate_ai_reply
-from ai_ml.demand_forecaster import get_demand_dashboard_data
+from ai_ml.demand_forecaster import get_demand_dashboard_data, resolve_market_mode
 from ai_ml.languages import SCHEDULED_LANGUAGES
-from ai_ml.market_sync import sync_market_prices
+from ai_ml.market_sync import get_market_sync_status, import_official_file, sync_market_prices
 from ai_ml.ml_predictor import DEFAULT_CROP_BASELINES, predict_crop_price
 
 from .demo_data import ensure_crop_categories_seeded, load_demo_dataset, reset_demo_dataset
@@ -1028,20 +1028,39 @@ def api_market_intelligence(request):
     crop = (request.GET.get("crop") or "Tomato").strip()
     grade = (request.GET.get("grade") or "A").strip()
     mandi = (request.GET.get("mandi") or "").strip()
+    state = (request.GET.get("state") or "").strip()
+    district = (request.GET.get("district") or "").strip()
+    mode = (request.GET.get("mode") or "auto").strip().lower()
+    if mode not in ("auto", "live", "demo"):
+        mode = "auto"
+
+    forecast = predict_crop_price(
+        crop,
+        quality_grade=grade,
+        mandi_name=mandi,
+        state=state,
+        district=district,
+        mode=mode,
+    )
+    active_mode, is_demo_filter, _ = resolve_market_mode(mode)
+    mode_crops = set(MarketPriceRecord.objects.filter(is_demo=is_demo_filter).values_list("crop_name", flat=True))
     available_crops = sorted(
-        set(MarketPriceRecord.objects.values_list("crop_name", flat=True))
+        mode_crops
         | set(CropSubcategory.objects.filter(is_active=True).values_list("name", flat=True))
         | set(DEFAULT_CROP_BASELINES.keys())
     )
-    forecast = predict_crop_price(crop, grade, mandi)
     forecast["available_crops"] = available_crops
+    forecast["requested_mode"] = mode
     return JsonResponse(forecast)
 
 
 @require_GET
 def api_demand_forecast(request):
     crop = (request.GET.get("crop") or "").strip()
-    return JsonResponse(get_demand_dashboard_data(crop))
+    mode = (request.GET.get("mode") or "auto").strip().lower()
+    if mode not in ("auto", "live", "demo"):
+        mode = "auto"
+    return JsonResponse(get_demand_dashboard_data(crop, mode=mode))
 
 
 @require_GET
@@ -1235,9 +1254,38 @@ def api_admin_demo_data(request):
 @require_http_methods(["POST"])
 @api_role_required(User.Role.ADMIN)
 def api_market_sync(request):
+    if request.FILES.get("file"):
+        up_file = request.FILES["file"]
+        try:
+            summary = import_official_file(up_file, filename=getattr(up_file, "name", "upload.csv"))
+        except Exception as exc:
+            return JsonResponse({"error": f"Unable to import market file: {exc}"}, status=400)
+        log_admin_action(
+            request.api_user,
+            "import_market_file",
+            "MarketPriceRecord",
+            None,
+            f"Imported official file ({up_file.name}): +{summary['live_inserted']} live, ~{summary['live_updated']} updated",
+        )
+        return JsonResponse(summary)
+
     data = _json_body(request)
     state = (data.get("state") or "Karnataka").strip()
-    summary = sync_market_prices(state_filter=state, include_demo_refresh=bool(data.get("include_demo_refresh", True)))
+    commodity = (data.get("commodity") or "").strip()
+    try:
+        limit = int(data.get("limit") or 100)
+        max_pages = int(data.get("max_pages") or 3)
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "Invalid limit or max_pages."}, status=400)
+    include_demo = data.get("include_demo_refresh")
+    include_demo_bool = True if include_demo is None else bool(include_demo)
+    summary = sync_market_prices(
+        state_filter=state,
+        commodity_filter=commodity,
+        include_demo_refresh=include_demo_bool,
+        limit=limit,
+        max_pages=max_pages,
+    )
     log_admin_action(
         request.api_user,
         "sync_market_prices",
@@ -1246,6 +1294,11 @@ def api_market_sync(request):
         f"Market sync ({summary['live_api_status']}): +{summary['live_inserted']} live, +{summary['demo_records_added']} demo",
     )
     return JsonResponse(summary)
+
+
+@require_GET
+def api_market_status(request):
+    return JsonResponse(get_market_sync_status())
 
 
 @require_GET
@@ -1265,7 +1318,10 @@ def api_ai_chat(request):
     message = data.get("message", "")
     language = data.get("language") or (user.preferred_language if user else "en")
     action_hint = (data.get("action") or "").strip()
-    result = generate_ai_reply(user, message, language, action_hint=action_hint)
+    mode = (data.get("mode") or "auto").strip().lower()
+    if mode not in ("auto", "live", "demo"):
+        mode = "auto"
+    result = generate_ai_reply(user, message, language, action_hint=action_hint, mode=mode)
     return JsonResponse(result)
 
 

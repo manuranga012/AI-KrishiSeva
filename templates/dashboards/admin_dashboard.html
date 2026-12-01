@@ -243,14 +243,26 @@
       </div>
 
       <div class="card">
-        <h2 style="margin-top:0;">Demo Data &amp; AGMARKNET Market Sync</h2>
-        <p style="color:var(--muted); font-size:0.88rem;">
-          Demo farmers and demo listings are strictly flagged <code>DEMO</code> and never alter real financial transactions or UTR ledgers.
+        <h2 style="margin-top:0;">Demo Data &amp; Live AGMARKNET Market Sync</h2>
+        <p style="color:var(--muted); font-size:0.86rem;">
+          Live records from <code>data.gov.in</code> (resource <code>35985678-0d79-46b4-9ed6-6f13308a1d24</code>) are stored strictly with <code>is_demo=False</code> and never mixed with demo samples.
         </p>
+        <div id="adminMarketStatusBox" class="alert-banner alert-info" style="font-size:0.82rem; margin-bottom:12px;">
+          Loading official AGMARKNET &amp; e-NAM integration status...
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <input id="adminSyncStateInput" class="form-control" style="width:150px;" value="Karnataka" placeholder="State (blank=All)">
+          <input id="adminSyncCropInput" class="form-control" style="width:160px;" placeholder="Commodity (optional)">
+          <button type="button" class="btn btn-indigo btn-sm" onclick="runAdminMarketSync(false)">Sync Live AGMARKNET</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="runAdminMarketSync(true)">Sync + Refresh Demo</button>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+          <input id="adminMarketFileInput" type="file" accept=".csv,.json" class="form-control" style="max-width:260px; padding:4px 8px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="uploadOfficialMarketFile()">Import Official CSV/JSON</button>
+        </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
           <button type="button" class="btn btn-primary btn-sm" onclick="runAdminDemoAction('load')">Load 16 Demo Farmers &amp; Crops</button>
           <button type="button" class="btn btn-amber btn-sm" onclick="runAdminDemoAction('reset')">Reset Demo Dataset</button>
-          <button type="button" class="btn btn-indigo btn-sm" onclick="runAdminMarketSync()">Sync Market Prices</button>
         </div>
         <div id="adminDemoStatusBanner" class="alert-banner alert-info" style="display:none; margin-bottom:0;"></div>
       </div>
@@ -797,15 +809,64 @@ async function runAdminDemoAction(action) {
   }
 }
 
-async function runAdminMarketSync() {
+async function loadAdminMarketStatus() {
+  const box = document.getElementById("adminMarketStatusBox");
+  if (!box) return;
+  try {
+    const s = await apiFetch("/api/market/status/");
+    const keyPill = s.api_key_configured
+      ? '<span class="pill pill-green">DATA_GOV_IN_API_KEY: Configured</span>'
+      : '<span class="pill pill-amber">DATA_GOV_IN_API_KEY: Not Set</span>';
+    const last = s.last_sync
+      ? `${escapeHtml(s.last_sync.status.toUpperCase())} (${escapeHtml((s.last_sync.synced_at || "").replace("T", " ").slice(0, 19))}) — ${escapeHtml(s.last_sync.message)}`
+      : "No sync run recorded yet.";
+    const enam = s.enam_investigation || {};
+    box.innerHTML =
+      `${keyPill} • <strong>Live Records:</strong> ${s.live_records_count || 0}${s.live_latest_date ? ` (Latest: ${escapeHtml(s.live_latest_date)})` : ""} • <strong>Demo Records:</strong> ${s.demo_records_count || 0}<br>` +
+      `<strong>Last Sync:</strong> ${last}<br>` +
+      `<strong>e-NAM Status:</strong> ${escapeHtml(enam.integration_status || "Requires formal SFAC approval (no open public API)")}`;
+  } catch (err) {
+    box.textContent = err.message;
+  }
+}
+
+async function runAdminMarketSync(includeDemo = false) {
   const banner = document.getElementById("adminDemoStatusBanner");
   banner.style.display = "block";
   banner.textContent = "Synchronizing AGMARKNET / data.gov.in market records...";
+  const state = (document.getElementById("adminSyncStateInput")?.value || "").trim();
+  const commodity = (document.getElementById("adminSyncCropInput")?.value || "").trim();
   try {
-    const res = await apiFetch("/api/market/sync/", { method: "POST", body: { state: "Karnataka", include_demo_refresh: true } });
-    banner.textContent = `${res.live_message} Total stored records: ${res.total_records} (${res.live_records_count} live, ${res.demo_records_count} demo sample).`;
-    showToast("Market price sync finished.", "success");
-    await loadOverviewSection();
+    const res = await apiFetch("/api/market/sync/", {
+      method: "POST",
+      body: { state, commodity, include_demo_refresh: includeDemo },
+    });
+    banner.textContent = `${res.live_message} Live: ${res.live_records_count} | Demo: ${res.demo_records_count}.`;
+    showToast(res.live_api_status === "ok" ? "Live AGMARKNET market sync completed." : "Market sync finished (check status).", res.live_api_status === "ok" ? "success" : "info");
+    await Promise.all([loadOverviewSection(), loadAdminMarketStatus()]);
+  } catch (err) {
+    banner.textContent = err.message;
+    showToast(err.message, "error");
+  }
+}
+
+async function uploadOfficialMarketFile() {
+  const fileEl = document.getElementById("adminMarketFileInput");
+  const banner = document.getElementById("adminDemoStatusBanner");
+  if (!fileEl || !fileEl.files || !fileEl.files.length) {
+    showToast("Choose an official data.gov.in CSV or JSON file first.", "error");
+    return;
+  }
+  const fd = new FormData();
+  fd.append("file", fileEl.files[0]);
+  banner.style.display = "block";
+  banner.textContent = "Importing official CSV/JSON dataset...";
+  try {
+    const res = await apiFetch("/api/market/sync/", { method: "POST", body: fd });
+    banner.textContent = `${res.live_message} Live total: ${res.live_records_count}.`;
+    fileEl.value = "";
+    showToast("Official market file imported into LIVE storage!", "success");
+    await Promise.all([loadOverviewSection(), loadAdminMarketStatus()]);
   } catch (err) {
     banner.textContent = err.message;
     showToast(err.message, "error");
@@ -817,5 +878,6 @@ loadOverviewSection();
 loadEquipmentSection();
 loadAdminReport();
 loadAdminCategories();
+loadAdminMarketStatus();
 </script>
 {% endblock %}

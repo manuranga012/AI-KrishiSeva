@@ -59,6 +59,7 @@ urlpatterns = [
     path("api/market/intelligence/", views_api.api_market_intelligence, name="api_market_intelligence"),
     path("api/market/demand/", views_api.api_demand_forecast, name="api_demand_forecast"),
     path("api/market/sync/", views_api.api_market_sync, name="api_market_sync"),
+    path("api/market/status/", views_api.api_market_status, name="api_market_status"),
     path("api/ai/languages/", views_api.api_ai_languages, name="api_ai_languages"),
     path("api/ai/chat/", views_api.api_ai_chat, name="api_ai_chat"),
     # Admin Oversight APIs

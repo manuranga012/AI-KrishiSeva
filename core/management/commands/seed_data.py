@@ -402,7 +402,8 @@ class Command(BaseCommand):
                             modal_price=modal,
                             arrival_tonnes=Decimal("32.50"),
                             price_date=d,
-                            source="Agmarknet / data.gov.in",
+                            source="Agmarknet (Demo Sample)",
+                            is_demo=True,
                         )
                     )
             MarketPriceRecord.objects.bulk_create(records)

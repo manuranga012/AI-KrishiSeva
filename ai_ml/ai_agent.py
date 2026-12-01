@@ -516,11 +516,33 @@ def _call_gemini_if_configured(prompt: str, context_summary: str, lang_name: str
         return None, "External Gemini AI service is currently unavailable; answered using local verified data engine."
 
 
+def _fmt_market_place(m: Dict[str, Any], lang_code: str) -> str:
+    dist = (m.get("district") or "").strip()
+    state = (m.get("state") or "").strip()
+    loc_parts = [p for p in (dist, state) if p]
+    if not loc_parts:
+        return m["mandi_name"]
+    loc_str = ", ".join(loc_parts)
+    if lang_code == "kn":
+        return f"{m['mandi_name']} ({loc_str} ಜಿಲ್ಲೆ)" if dist else f"{m['mandi_name']} ({loc_str})"
+    return f"{m['mandi_name']} ({loc_str})"
+
+
+def _fmt_source_line(source: str, fetched_at: Optional[str], is_demo: bool, lang_code: str) -> str:
+    mode_tag = "DEMO DATA" if is_demo else "LIVE DATA"
+    ts_clean = (fetched_at or "").replace("T", " ")[:19] or "N/A"
+    src_clean = source or ("Agmarknet (Demo Sample)" if is_demo else "data.gov.in / AGMARKNET Live")
+    if lang_code == "kn":
+        return f"ದತ್ತಾಂಶ ಮೂಲ [{mode_tag}]: {src_clean} | ಕೊನೆಯ ನವೀಕರಣ: {ts_clean}"
+    return f"Data Source [{mode_tag}]: {src_clean} | Last Updated: {ts_clean}"
+
+
 def generate_ai_reply(
     user: Optional[User],
     message: str,
     language: str = "en",
     action_hint: str = "",
+    mode: str = "auto",
 ) -> Dict[str, Any]:
     text = (message or "").strip()
     effective_lang = "kn" if _contains_kannada(text) else (language or "en")
@@ -545,8 +567,8 @@ def generate_ai_reply(
     primary_market = markets[0] if markets else ""
     secondary_market = markets[1] if len(markets) >= 2 else ""
 
-    forecast = predict_crop_price(crop, quality_grade="A", mandi_name=primary_market)
-    comparison = compare_crop_markets(crop, target_market=primary_market, compare_market=secondary_market)
+    forecast = predict_crop_price(crop, quality_grade="A", mandi_name=primary_market, mode=mode)
+    comparison = compare_crop_markets(crop, target_market=primary_market, compare_market=secondary_market, mode=mode)
     intent = _detect_intent(text, action_hint=action_hint) if (text or action_hint) else "greeting"
     earnings = _farmer_earnings_snapshot(user)
     ui_action: Optional[Dict[str, Any]] = None
@@ -555,6 +577,14 @@ def generate_ai_reply(
 
     missing_kn = "ಈ ಮಾರುಕಟ್ಟೆಯ ಇತ್ತೀಚಿನ ಬೆಲೆ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಪ್ರಯತ್ನಿಸಿ."
     missing_en = "Latest price information for this market/crop is not available right now. Please try again later."
+    live_unavail_kn = (
+        f"ಲೈವ್ AGMARKNET / data.gov.in ದತ್ತಾಂಶ ಪ್ರಸ್ತುತ ಲಭ್ಯವಿಲ್ಲ ({forecast.get('sync_status', {}).get('last_sync_message', 'API key not configured')}). "
+        "ಖಚಿತವಲ್ಲದ ಬೆಲೆಗಳನ್ನು ರಚಿಸಲಾಗಿಲ್ಲ; ದಯವಿಟ್ಟು Demo Mode ಬಳಸಿ ಅಥವಾ Sync ನಡೆಸಿ."
+    )
+    live_unavail_en = (
+        f"Live AGMARKNET / data.gov.in market data is currently unavailable ({forecast.get('sync_status', {}).get('last_sync_message', 'API not synced')}). "
+        "No live price was invented; sync official data or switch to Demo Mode."
+    )
 
     if intent == "greeting":
         fallback_reply = get_template(lang_code, "greeting")
@@ -563,15 +593,24 @@ def generate_ai_reply(
         cmp_m = comparison.get("compare_market")
         hi_m = comparison.get("highest_market")
 
-        if not comparison["found"] or (primary_market and comparison.get("requested_market_missing")):
+        if forecast.get("live_unavailable"):
+            fallback_reply = live_unavail_kn if lang_code == "kn" else live_unavail_en
+        elif not comparison["found"] or (primary_market and comparison.get("requested_market_missing")):
             fallback_reply = missing_kn if lang_code == "kn" else missing_en
         else:
             price_cards = comparison["markets"][:4]
+            src_footer = _fmt_source_line(
+                hi_m.get("source", ""),
+                hi_m.get("fetched_at") or forecast.get("last_updated"),
+                comparison.get("is_demo_data", True),
+                lang_code,
+            )
+            hi_place = _fmt_market_place(hi_m, lang_code)
             if intent == "market_compare":
                 rows_to_show = [m for m in (req_m, cmp_m) if m] or comparison["markets"][:3]
                 price_cards = rows_to_show
                 lines = [
-                    f"{m['mandi_name']} ({m['price_date']}): ₹{m['modal_price']:,.0f}/qtl (Min ₹{m['min_price']:,.0f} – Max ₹{m['max_price']:,.0f})"
+                    f"{_fmt_market_place(m, lang_code)} ({m['price_date']}): ₹{m['modal_price']:,.0f}/qtl (Min ₹{m['min_price']:,.0f} – Max ₹{m['max_price']:,.0f})"
                     for m in rows_to_show
                 ]
                 diff_txt = ""
@@ -579,7 +618,7 @@ def generate_ai_reply(
                     sorted_two = sorted(rows_to_show, key=lambda x: x["modal_price"], reverse=True)
                     diff = sorted_two[0]["modal_price"] - sorted_two[1]["modal_price"]
                     diff_txt = (
-                        f" {sorted_two[0]['mandi_name']} ₹{diff:,.0f}/ಕಿಂಟಾಲ್ ಹೆಚ್ಚು ದರ ನೀಡುತ್ತಿದೆ."
+                        f" {sorted_two[0]['mandi_name']} ₹{diff:,.0f}/ಕ್ವಿಂಟಾಲ್ ಹೆಚ್ಚು ದರ ನೀಡುತ್ತಿದೆ."
                         if lang_code == "kn"
                         else f" {sorted_two[0]['mandi_name']} leads by ₹{diff:,.0f}/quintal."
                     )
@@ -587,48 +626,54 @@ def generate_ai_reply(
                     fallback_reply = (
                         f"{comparison['crop_name']} ಮಾರುಕಟ್ಟೆ ಬೆಲೆ ಹೋಲಿಕೆ:\n• "
                         + "\n• ".join(lines)
-                        + f"\nಅತ್ಯಧಿಕ ಬೆಲೆ: {hi_m['mandi_name']}.{diff_txt}"
+                        + f"\nಅತ್ಯಧಿಕ ಬೆಲೆ ಮಾರುಕಟ್ಟೆ: {hi_place} (₹{hi_m['modal_price']:,.0f}/qtl).{diff_txt}\n{src_footer}"
                     )
                 else:
                     fallback_reply = (
                         f"{comparison['crop_name']} market comparison ({rows_to_show[0]['unit']}):\n• "
                         + "\n• ".join(lines)
-                        + f"\nHighest price market: {hi_m['mandi_name']} (₹{hi_m['modal_price']:,.0f}/qtl).{diff_txt}"
+                        + f"\nHighest price market: {hi_place} (₹{hi_m['modal_price']:,.0f}/qtl).{diff_txt}\n{src_footer}"
                     )
             elif intent == "highest_price_market":
-                top_lines = [f"{m['mandi_name']}: ₹{m['modal_price']:,.0f}/qtl ({m['price_date']})" for m in comparison["markets"][:3]]
+                top_lines = [
+                    f"{_fmt_market_place(m, lang_code)}: ₹{m['modal_price']:,.0f}/qtl ({m['price_date']})"
+                    for m in comparison["markets"][:3]
+                ]
                 if lang_code == "kn":
                     fallback_reply = (
-                        f"{comparison['crop_name']} ಗೆ ಅತ್ಯಧಿಕ ಬೆಲೆ {hi_m['mandi_name']} ಮಾರುಕಟ್ಟೆಯಲ್ಲಿದೆ: "
+                        f"{comparison['crop_name']} ಗೆ ಅತ್ಯಧಿಕ ಬೆಲೆ {hi_place} ಮಾರುಕಟ್ಟೆಯಲ್ಲಿದೆ: "
                         f"₹{hi_m['modal_price']:,.0f} ಪ್ರತಿ ಕ್ವಿಂಟಾಲ್ (ಕನಿಷ್ಠ ₹{hi_m['min_price']:,.0f}, ಗರಿಷ್ಠ ₹{hi_m['max_price']:,.0f}, ದಿನಾಂಕ: {hi_m['price_date']}).\n"
-                        f"ಹೋಲಿಕೆ: " + " | ".join(top_lines)
+                        f"ಹೋಲಿಕೆ: " + " | ".join(top_lines) + f"\n{src_footer}"
                     )
                 else:
                     fallback_reply = (
-                        f"Highest observed price for {comparison['crop_name']} is in {hi_m['mandi_name']} at "
-                        f"₹{hi_m['modal_price']:,.0f}/quintal (Min ₹{hi_m['min_price']:,.0f}, Max ₹{hi_m['max_price']:,.0f}, Report Date: {hi_m['price_date']}).\n"
-                        f"Comparison: " + " | ".join(top_lines)
+                        f"Highest observed price for {comparison['crop_name']} is in {hi_place} at "
+                        f"₹{hi_m['modal_price']:,.0f}/quintal (Min ₹{hi_m['min_price']:,.0f}, Max ₹{hi_m['max_price']:,.0f}, Market Date: {hi_m['price_date']}).\n"
+                        f"Comparison: " + " | ".join(top_lines) + f"\n{src_footer}"
                     )
             else:
                 focus = req_m or hi_m
+                focus_place = _fmt_market_place(focus, lang_code)
                 others = [m for m in comparison["markets"] if m["mandi_name"] != focus["mandi_name"]][:2]
-                comp_str = " | ".join(f"{m['mandi_name']}: ₹{m['modal_price']:,.0f}" for m in [focus] + others)
+                comp_str = " | ".join(f"{_fmt_market_place(m, lang_code)}: ₹{m['modal_price']:,.0f}" for m in [focus] + others)
                 if lang_code == "kn":
                     fallback_reply = (
-                        f"{focus['mandi_name']} ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ {comparison['crop_name']} ಬೆಲೆ ₹{focus['modal_price']:,.0f} ಪ್ರತಿ ಕ್ವಿಂಟಾಲ್ "
+                        f"{focus_place} ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ {comparison['crop_name']} ಬೆಲೆ ₹{focus['modal_price']:,.0f} ಪ್ರತಿ ಕ್ವಿಂಟಾಲ್ "
                         f"(ಕನಿಷ್ಠ ₹{focus['min_price']:,.0f}, ಗರಿಷ್ಠ ₹{focus['max_price']:,.0f}, ದಿನಾಂಕ: {focus['price_date']}).\n"
-                        f"ಹೋಲಿಕೆ: {comp_str}.\nಅತ್ಯಧಿಕ ಬೆಲೆ: {hi_m['mandi_name']}."
+                        f"ಹೋಲಿಕೆ: {comp_str}.\nಅತ್ಯಧಿಕ ಬೆಲೆ: {hi_place} (₹{hi_m['modal_price']:,.0f}/qtl).\n{src_footer}"
                     )
                 else:
                     fallback_reply = (
-                        f"Latest {comparison['crop_name']} rate in {focus['mandi_name']} ({focus['price_date']}): "
-                        f"₹{focus['modal_price']:,.0f}/quintal (Min ₹{focus['min_price']:,.0f}, Max ₹{focus['max_price']:,.0f}). "
-                        f"Comparison: {comp_str}. Highest price: {hi_m['mandi_name']}."
+                        f"Latest {comparison['crop_name']} rate in {focus_place} ({focus['price_date']}): "
+                        f"Modal ₹{focus['modal_price']:,.0f}/quintal (Min ₹{focus['min_price']:,.0f}, Max ₹{focus['max_price']:,.0f}). "
+                        f"Comparison: {comp_str}. Highest price: {hi_place} (₹{hi_m['modal_price']:,.0f}/qtl).\n{src_footer}"
                     )
             ui_action = {"type": "navigate_tab", "tab": "tabIntel", "crop": comparison["crop_name"]}
     elif intent in ("price_forecast", "price_check"):
         price_cards = comparison.get("markets", [])[:3]
-        if not forecast["forecast_available"]:
+        if forecast.get("live_unavailable"):
+            fallback_reply = live_unavail_kn if lang_code == "kn" else live_unavail_en
+        elif not forecast["forecast_available"]:
             fallback_reply = missing_kn if lang_code == "kn" else (
                 f"Historical records for {crop} ({primary_market or 'all markets'}) are insufficient ({forecast['observation_count']} records) to generate a reliable ML price forecast."
             )
@@ -637,6 +682,12 @@ def generate_ai_reply(
             period_label_kn = "ಮುಂದಿನ 30 ದಿನಗಳಲ್ಲಿ" if horizon == "next_month" else "ಮುಂದಿನ 7 ದಿನಗಳಲ್ಲಿ"
             period_label_en = "next 30 days" if horizon == "next_month" else "next 7 days"
             dir_kn = {"Rising": "ಏರಿಕೆಯಾಗುವ ಸಾಧ್ಯತೆ ಇದೆ", "Cooling": "ಸ್ವಲ್ಪ ಇಳಿಕೆಯಾಗುವ ಸಾಧ್ಯತೆ ಇದೆ", "Stable": "ಸ್ಥಿರವಾಗಿರುವ ಸಾಧ್ಯತೆ ಇದೆ"}.get(forecast["trend"], "ಸ್ಥಿರ")
+            src_footer = _fmt_source_line(
+                forecast.get("data_source_type", ""),
+                forecast.get("last_updated"),
+                forecast.get("is_demo_data", True),
+                lang_code,
+            )
             forecast_card = {
                 "crop_name": forecast["crop_name"],
                 "market": primary_market or forecast["best_mandi"],
@@ -655,18 +706,18 @@ def generate_ai_reply(
                     f"{primary_market or forecast['best_mandi']} ಭಾಗದಲ್ಲಿ {forecast['crop_name']} ಬೆಲೆ {period_label_kn} {dir_kn} "
                     f"(ಖಚಿತವಲ್ಲದ ಅಂದಾಜು). ಪ್ರಸ್ತುತ ದಾಖಲಿತ ಬೆಲೆ: ₹{forecast['current_observed_modal']:,.0f}/ಕ್ವಿಂಟಾಲ್ ({forecast['latest_observed_date']}), "
                     f"ಅಂದಾಜು ಶ್ರೇಣಿ: ₹{forecast['predicted_min_price']:,.0f} – ₹{forecast['predicted_max_price']:,.0f}/ಕ್ವಿಂಟಾಲ್. "
-                    f"ಮಾದರಿ ವಿಶ್ವಾಸಾರ್ಹತೆ: {forecast['confidence_pct'] or 'N/A'}%."
+                    f"ಮಾದರಿ ವಿಶ್ವಾಸಾರ್ಹತೆ: {forecast['confidence_pct'] or 'N/A'}%.\n{src_footer}"
                 )
             else:
                 fallback_reply = (
                     f"{forecast['crop_name']} ({primary_market or forecast['best_mandi']}): Observed modal ₹{forecast['current_observed_modal']:,.0f}/qtl "
                     f"({forecast['latest_observed_date']}). For the {period_label_en}, ML estimate indicates a {forecast['trend']} trend around "
                     f"₹{target_pred:,.0f}/qtl (interval ₹{forecast['predicted_min_price']:,.0f}–₹{forecast['predicted_max_price']:,.0f}, "
-                    f"validation accuracy: {forecast['confidence_pct'] or 'N/A'}%). Analytical estimate only; prices are not guaranteed."
+                    f"validation accuracy: {forecast['confidence_pct'] or 'N/A'}%). Analytical estimate only; prices are not guaranteed.\n{src_footer}"
                 )
             ui_action = {"type": "navigate_tab", "tab": "tabIntel", "crop": forecast["crop_name"]}
     elif intent == "demand_forecast":
-        df = compute_crop_demand(crop, location_filter=primary_market)
+        df = compute_crop_demand(crop, location_filter=primary_market, mode=mode)
         if lang_code == "kn":
             fallback_reply = (
                 f"{df['crop_name']} ಬೇಡಿಕೆ ವಿಶ್ಲೇಷಣೆ: {df['demand_level']} (ಅಂಕ {df['demand_score']}/100). "
@@ -765,7 +816,7 @@ def generate_ai_reply(
         if highest <= 0:
             fallback_reply = get_template(lang_code, "bid_advice_none").format(
                 crop=user_listing.crop_name,
-                pred=forecast["predicted_modal_price"],
+                pred=forecast["predicted_modal_price"] or forecast.get("current_observed_modal") or min_p,
             )
         elif highest >= min_p * 1.05:
             pct = ((highest - min_p) / max(min_p, 1.0)) * 100.0
@@ -831,6 +882,9 @@ def generate_ai_reply(
         "forecast_card": forecast_card,
         "historical_series": forecast.get("historical_series", []),
         "forward_outlook": forecast.get("forward_outlook", []),
+        "data_mode": forecast.get("active_mode", "demo"),
+        "data_mode_label": forecast.get("data_mode_label", "DEMO DATA"),
+        "live_unavailable": forecast.get("live_unavailable", False),
         "data_source": forecast.get("data_source_type"),
         "last_updated": forecast.get("last_updated"),
         "is_demo_data": forecast.get("is_demo_data", True),

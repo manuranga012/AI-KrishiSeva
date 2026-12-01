@@ -188,3 +188,15 @@ SOCIAL_LINKS = {
     "youtube": os.environ.get("SOCIAL_YOUTUBE_URL", "").strip(),
     "linkedin": os.environ.get("SOCIAL_LINKEDIN_URL", "").strip(),
 }
+
+# Official data.gov.in AGMARKNET API Configuration (kept strictly server-side via environment variables)
+DATA_GOV_IN_API_KEY = os.environ.get("DATA_GOV_IN_API_KEY", "").strip()
+DATA_GOV_IN_RESOURCE_ID = os.environ.get(
+    "DATA_GOV_IN_RESOURCE_ID",
+    "35985678-0d79-46b4-9ed6-6f13308a1d24",
+).strip()
+DATA_GOV_IN_FALLBACK_RESOURCE_ID = os.environ.get(
+    "DATA_GOV_IN_FALLBACK_RESOURCE_ID",
+    "9ef84268-d588-465a-a308-a864a43d0070",
+).strip()
+MARKET_SYNC_DEFAULT_STATE = os.environ.get("MARKET_SYNC_DEFAULT_STATE", "Karnataka").strip()

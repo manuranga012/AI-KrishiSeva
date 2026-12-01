@@ -310,10 +310,37 @@
   <!-- TAB 3: Market Intelligence -->
   <div id="tabIntel" class="tab-panel">
     <div class="card">
-      <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-bottom:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+          <h2 style="margin:0;">AGMARKNET Live Market Intelligence &amp; Forecasting</h2>
+          <small style="color:var(--muted);">Observed prices strictly separated by mode; predictions disabled when history &lt; 5 records.</small>
+        </div>
+        <span id="intelDataBadge" class="pill pill-amber">DEMO DATA</span>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; margin-bottom:16px;">
+        <div>
+          <label class="form-label">Data Mode</label>
+          <select id="intelMode" class="form-control">
+            <option value="auto">Auto (Live if synced)</option>
+            <option value="live">Live AGMARKNET Only</option>
+            <option value="demo">Demo Sample Data</option>
+          </select>
+        </div>
         <div>
           <label class="form-label">Crop</label>
-          <select id="intelCrop" class="form-control" style="min-width:180px;"></select>
+          <select id="intelCrop" class="form-control" style="min-width:160px;"></select>
+        </div>
+        <div>
+          <label class="form-label">State</label>
+          <select id="intelState" class="form-control" style="min-width:130px;"><option value="">All States</option></select>
+        </div>
+        <div>
+          <label class="form-label">District</label>
+          <select id="intelDistrict" class="form-control" style="min-width:130px;"><option value="">All Districts</option></select>
+        </div>
+        <div>
+          <label class="form-label">Market (Mandi)</label>
+          <select id="intelMandi" class="form-control" style="min-width:150px;"><option value="">All Markets</option></select>
         </div>
         <div>
           <label class="form-label">Grade</label>
@@ -323,19 +350,23 @@
             <option value="C">Grade C</option>
           </select>
         </div>
-        <button id="loadIntelBtn" class="btn btn-primary">Run ML Price Forecast</button>
+        <button id="loadIntelBtn" class="btn btn-primary">Apply &amp; Forecast</button>
       </div>
       <div id="intelSummary" class="grid grid-4" style="margin-bottom:14px;"></div>
       <div id="intelMetaNote" class="alert-banner alert-info" style="font-size:0.86rem;"></div>
       <div class="grid grid-2">
         <div class="card" style="box-shadow:none;">
-          <h3 style="margin-top:0;">Historical Price Trend (Agmarknet)</h3>
+          <h3 style="margin-top:0;">Observed Price History vs. ML Estimate</h3>
           <div id="intelChart"></div>
         </div>
         <div class="card" style="box-shadow:none;">
           <h3 style="margin-top:0;">Cross-Mandi Price Comparison</h3>
           <div id="intelMandis"></div>
         </div>
+      </div>
+      <div class="card" style="box-shadow:none; margin-top:14px;">
+        <h3 style="margin-top:0;">Observed Market Price Records</h3>
+        <div id="intelRecordsTable"></div>
       </div>
       <div id="intelRecommendations"></div>
       <div id="farmerDemandDashboard"></div>
@@ -1070,40 +1101,97 @@ function onFarmerSubcategoryPick() {
 }
 
 async function loadMarketIntel(crop = "Copra", grade = "A") {
+  const modeEl = document.getElementById("intelMode");
+  const stateEl = document.getElementById("intelState");
+  const distEl = document.getElementById("intelDistrict");
+  const mandiEl = document.getElementById("intelMandi");
+  const mode = modeEl ? modeEl.value : "auto";
+  const state = stateEl ? stateEl.value : "";
+  const district = distEl ? distEl.value : "";
+  const mandi = mandiEl ? mandiEl.value : "";
+
+  const qs = `crop=${encodeURIComponent(crop)}&grade=${encodeURIComponent(grade)}&mode=${encodeURIComponent(mode)}&state=${encodeURIComponent(state)}&district=${encodeURIComponent(district)}&mandi=${encodeURIComponent(mandi)}`;
   const [data, demandPayload] = await Promise.all([
-    apiFetch(`/api/market/intelligence/?crop=${encodeURIComponent(crop)}&grade=${encodeURIComponent(grade)}`),
-    apiFetch(`/api/market/demand/?crop=${encodeURIComponent(crop)}`),
+    apiFetch(`/api/market/intelligence/?${qs}`),
+    apiFetch(`/api/market/demand/?crop=${encodeURIComponent(crop)}&mode=${encodeURIComponent(mode)}`),
   ]);
+
   const cropSel = document.getElementById("intelCrop");
   if (!cropSel.options.length && data.available_crops) {
     cropSel.innerHTML = data.available_crops.map((c) => `<option value="${escapeHtml(c)}" ${c === crop ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
   } else if (cropSel.value !== crop) {
     cropSel.value = crop;
   }
+
+  const fo = data.filter_options || {};
+  populateFilterSelect(stateEl, fo.states || [], "All States");
+  populateFilterSelect(distEl, fo.districts || [], "All Districts");
+  populateFilterSelect(mandiEl, fo.markets || [], "All Markets");
+
+  const badgeEl = document.getElementById("intelDataBadge");
+  if (badgeEl) {
+    badgeEl.textContent = data.is_demo_data ? "DEMO DATA" : "LIVE DATA • AGMARKNET";
+    badgeEl.className = `pill ${data.is_demo_data ? "pill-amber" : "pill-green"}`;
+  }
+
   const df = data.demand_forecast || {};
-  const updDate = data.latest_observed_date ? ` • Report Date: ${escapeHtml(data.latest_observed_date)}` : "";
+  const updDate = data.latest_observed_date ? ` • Market Date: ${escapeHtml(data.latest_observed_date)}` : "";
+  const lastUpd = data.last_updated ? ` • Updated: ${escapeHtml(new Date(data.last_updated).toLocaleString())}` : "";
+  const obsDisplay = data.current_observed_modal !== null && data.current_observed_modal !== undefined
+    ? formatINR(data.current_observed_modal)
+    : "Unavailable";
+
   document.getElementById("intelSummary").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Latest Observed Modal</div><div class="kpi-value">${formatINR(data.current_observed_modal || data.current_avg_modal)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">ML Forecast (+7d / +30d)</div><div class="kpi-value" style="color:var(--emerald);">${data.forecast_available ? `${formatINR(data.predicted_modal_price)} / ${formatINR(data.predicted_30d_modal_price)}` : "Unavailable"}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Latest Observed Modal</div><div class="kpi-value">${obsDisplay}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Predicted (+7d / +30d)</div><div class="kpi-value" style="color:var(--emerald);">${data.forecast_available && data.predicted_modal_price ? `${formatINR(data.predicted_modal_price)} / ${formatINR(data.predicted_30d_modal_price)}` : "Unavailable"}</div></div>
     <div class="kpi-card"><div class="kpi-label">Independent Demand</div><div class="kpi-value" style="font-size:1.2rem;">${escapeHtml(df.demand_level || "Balanced")} (${df.demand_score || 50}/100)</div></div>
-    <div class="kpi-card"><div class="kpi-label">Best Observed Mandi</div><div class="kpi-value" style="font-size:1.1rem;">${escapeHtml(data.best_mandi)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Highest-Price Mandi</div><div class="kpi-value" style="font-size:1.05rem;">${escapeHtml(data.best_mandi || "Unavailable")}${data.best_mandi_district ? ` <small style="display:block;color:var(--muted);">(${escapeHtml(data.best_mandi_district)})</small>` : ""}</div></div>
   `;
+
+  const metaEl = document.getElementById("intelMetaNote");
   const confText = data.confidence_pct !== null && data.confidence_pct !== undefined
     ? `Validation Accuracy: <strong>${data.confidence_pct}%</strong>`
     : `Forecast Confidence: <strong>Unavailable (insufficient historical data)</strong>`;
   const factorsHtml = (data.influencing_factors || []).length
     ? `<br><strong>Key Factors:</strong> ${escapeHtml(data.influencing_factors.join(" • "))}`
     : "";
-  document.getElementById("intelMetaNote").innerHTML =
-    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Seeded Sample')}${updDate} • ${confText}<br>` +
+  const switchBtnHtml = data.live_unavailable
+    ? ` <button type="button" class="btn btn-amber btn-sm" style="margin-left:8px;" onclick="document.getElementById('intelMode').value='demo'; loadMarketIntel(document.getElementById('intelCrop').value, document.getElementById('intelGrade').value);">Switch to Demo Data</button>`
+    : "";
+  metaEl.className = `alert-banner ${data.live_unavailable ? "alert-error" : "alert-info"}`;
+  metaEl.innerHTML =
+    `<strong>Mode:</strong> <span class="pill ${data.is_demo_data ? 'pill-amber' : 'pill-green'}">${escapeHtml(data.data_mode_label || 'DEMO DATA')}</span> ` +
+    `<strong>Source:</strong> ${escapeHtml(data.data_source_type || 'Demo Sample')}${updDate}${lastUpd} • ${confText}${switchBtnHtml}<br>` +
     `<span>${escapeHtml(data.confidence_note || '')} ${escapeHtml(data.disclaimer || '')}</span>${factorsHtml}`;
-  renderMarketChart(document.getElementById("intelChart"), data.historical_series, data.forecast_available ? data.predicted_modal_price : null);
+
+  renderMarketChart(
+    document.getElementById("intelChart"),
+    data.historical_series,
+    data.forecast_available ? data.predicted_modal_price : null,
+    Boolean(data.is_demo_data)
+  );
   renderMandiBars(document.getElementById("intelMandis"), data.mandi_comparison);
+  renderMarketRecordsTable(document.getElementById("intelRecordsTable"), data.records_table || [], Boolean(data.live_unavailable));
   renderDemandRecommendations(document.getElementById("intelRecommendations"), data, (pickedCrop) => {
     loadMarketIntel(pickedCrop, document.getElementById("intelGrade").value);
   });
   renderDemandForecastDashboard(document.getElementById("farmerDemandDashboard"), demandPayload);
 }
+
+["intelMode", "intelCrop", "intelState", "intelDistrict", "intelMandi", "intelGrade"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener("change", () => {
+      if (id === "intelState" || id === "intelMode") {
+        document.getElementById("intelDistrict").value = "";
+        document.getElementById("intelMandi").value = "";
+      } else if (id === "intelDistrict") {
+        document.getElementById("intelMandi").value = "";
+      }
+      loadMarketIntel(document.getElementById("intelCrop").value || "Copra", document.getElementById("intelGrade").value);
+    });
+  }
+});
 
 document.getElementById("loadIntelBtn").addEventListener("click", () => {
   loadMarketIntel(document.getElementById("intelCrop").value, document.getElementById("intelGrade").value);

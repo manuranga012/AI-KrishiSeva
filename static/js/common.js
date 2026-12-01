@@ -176,10 +176,10 @@ function initNotificationCenter(onNavigateTab = null) {
 }
 
 /* SVG Line Chart for Market Intelligence */
-function renderMarketChart(containerEl, series, predictedPrice = null) {
+function renderMarketChart(containerEl, series, predictedPrice = null, isDemoData = true) {
   if (!containerEl) return;
   if (!series || series.length === 0) {
-    containerEl.innerHTML = "<p style='color:var(--muted)'>No historical mandi data available for this crop.</p>";
+    containerEl.innerHTML = "<p style='color:var(--muted)'>No observed mandi observations available for the selected filters.</p>";
     return;
   }
   const w = 640;
@@ -216,19 +216,22 @@ function renderMarketChart(containerEl, series, predictedPrice = null) {
       <line x1="${lastPt.x.toFixed(1)}" y1="${lastPt.y.toFixed(1)}" x2="${fx.toFixed(1)}" y2="${fy.toFixed(1)}"
             stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="6,4" />
       <circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="5.5" fill="#fbbf24" stroke="#1c1917" stroke-width="1.5">
-        <title>ML Projection (Not Guaranteed): ₹${predictedPrice}</title>
+        <title>Predicted Modal Price (Not Guaranteed): ₹${predictedPrice}</title>
       </circle>
-      <text x="${fx.toFixed(1)}" y="${h - 12}" text-anchor="middle" font-size="10" fill="#fde68a" font-weight="700">ML Est.</text>
+      <text x="${fx.toFixed(1)}" y="${h - 12}" text-anchor="middle" font-size="10" fill="#fde68a" font-weight="700">Predicted</text>
     `;
   }
 
   const polyline = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const area = `${pts[0].x},${h - pad} ${polyline} ${pts[pts.length - 1].x},${h - pad}`;
+  const observedLabel = isDemoData
+    ? "Observed Historical Price (Demo Sample)"
+    : "Observed Live Price (AGMARKNET / data.gov.in)";
 
   containerEl.innerHTML = `
     <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">
-      <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#4ade80;margin-right:4px;"></span>Seeded / Historical Modal Price</span>
-      ${hasForecast ? `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#fbbf24;margin-right:4px;"></span>ML Forecast Estimate (Not Guaranteed)</span>` : ""}
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#4ade80;margin-right:4px;"></span>${observedLabel}</span>
+      ${hasForecast ? `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#fbbf24;margin-right:4px;"></span>Predicted Price Estimate (Not Guaranteed)</span>` : ""}
     </div>
     <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;">
       <defs>
@@ -260,18 +263,22 @@ function renderMarketChart(containerEl, series, predictedPrice = null) {
 function renderMandiBars(containerEl, mandis) {
   if (!containerEl) return;
   if (!mandis || mandis.length === 0) {
-    containerEl.innerHTML = "<p style='color:var(--muted)'>No mandi comparisons available.</p>";
+    containerEl.innerHTML = "<p style='color:var(--muted)'>No mandi comparisons available for the selected filters.</p>";
     return;
   }
   const top = Math.max(...mandis.map((m) => m.avg_modal), 1);
   containerEl.innerHTML = mandis
     .map((m) => {
       const pct = Math.max(12, Math.round((m.avg_modal / top) * 100));
+      const locLabel = [m.district, m.state].filter(Boolean).join(", ");
       return `
       <div style="margin-bottom:10px;">
         <div style="display:flex;justify-content:space-between;font-size:0.86rem;font-weight:600;color:var(--text);">
-          <span>${escapeHtml(m.mandi_name)} (${escapeHtml(m.state)})</span>
+          <span>${escapeHtml(m.mandi_name)}${locLabel ? ` (${escapeHtml(locLabel)})` : ""}</span>
           <span style="color:#86efac;">${formatINR(m.avg_modal)} / qtl</span>
+        </div>
+        <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">
+          Min ${formatINR(m.avg_min)} • Max ${formatINR(m.avg_max)} • Date: ${escapeHtml(m.price_date || "")} • ${m.is_demo ? "DEMO DATA" : "LIVE DATA"}
         </div>
         <div style="background:rgba(255,255,255,0.12);border-radius:999px;height:10px;margin-top:4px;overflow:hidden;">
           <div style="width:${pct}%;height:100%;background:linear-gradient(90deg,#16a34a,#4ade80);"></div>
@@ -279,6 +286,63 @@ function renderMandiBars(containerEl, mandis) {
       </div>`;
     })
     .join("");
+}
+
+function renderMarketRecordsTable(containerEl, rows, liveUnavailable = false) {
+  if (!containerEl) return;
+  if (!rows || rows.length === 0) {
+    containerEl.innerHTML = liveUnavailable
+      ? "<p style='color:#fde68a;margin:0;'>No verified live AGMARKNET records available yet. Configure <code>DATA_GOV_IN_API_KEY</code> and run Market Sync, or switch to Demo Mode.</p>"
+      : "<p style='color:var(--muted);margin:0;'>No observed market price records match these filters.</p>";
+    return;
+  }
+  containerEl.innerHTML = `
+    <div class="table-wrap" style="max-height:280px; overflow:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Crop / Variety</th>
+            <th>Grade</th>
+            <th>Market (Mandi)</th>
+            <th>District / State</th>
+            <th>Min–Max (₹/qtl)</th>
+            <th>Modal Rate</th>
+            <th>Arrivals</th>
+            <th>Date &amp; Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r) => `
+            <tr>
+              <td><strong>${escapeHtml(r.crop_name)}</strong><br><small style="color:var(--muted);">${escapeHtml(r.variety || "FAQ")}</small></td>
+              <td>${escapeHtml(r.grade || "FAQ")}</td>
+              <td>${escapeHtml(r.mandi_name)}</td>
+              <td>${escapeHtml([r.district, r.state].filter(Boolean).join(", ") || "—")}</td>
+              <td>${formatINR(r.min_price)} – ${formatINR(r.max_price)}</td>
+              <td><strong style="color:#86efac;">${formatINR(r.modal_price)}</strong></td>
+              <td>${r.arrival_tonnes !== null && r.arrival_tonnes !== undefined ? `${escapeHtml(r.arrival_tonnes)} T` : "Not reported"}</td>
+              <td>
+                <div>${escapeHtml(r.price_date)}</div>
+                <span class="pill ${r.is_demo ? "pill-amber" : "pill-green"}" style="font-size:0.68rem;">${r.is_demo ? "DEMO DATA" : "LIVE DATA"}</span>
+                <small style="display:block;color:var(--muted);">${escapeHtml(r.source)}</small>
+              </td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function populateFilterSelect(selectEl, values, allLabel, preserveCurrent = true) {
+  if (!selectEl) return;
+  const prev = preserveCurrent ? selectEl.value : "";
+  const opts = [`<option value="">${escapeHtml(allLabel)}</option>`].concat(
+    (values || []).map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`)
+  );
+  selectEl.innerHTML = opts.join("");
+  if (prev && (values || []).includes(prev)) {
+    selectEl.value = prev;
+  }
 }
 
 function renderDemandRecommendations(containerEl, data, onSelectCrop = null) {
@@ -509,11 +573,13 @@ function initAIAssistantWidget(prefix, languages, onAction = null) {
 
   async function askAI(msgText, silent = false, actionHint = "") {
     const lang = langSelect.value || "en";
+    const activeModeEl = document.getElementById("intelMode") || document.getElementById("bIntelMode");
+    const dataMode = activeModeEl ? activeModeEl.value : "auto";
     if (msgText) appendMsg(msgText, "user");
     try {
       const data = await apiFetch("/api/ai/chat/", {
         method: "POST",
-        body: { message: msgText, language: lang, action: actionHint },
+        body: { message: msgText, language: lang, action: actionHint, mode: dataMode },
       });
 
       const wrap = document.createElement("div");
@@ -534,7 +600,7 @@ function initAIAssistantWidget(prefix, languages, onAction = null) {
               ${i === 0 ? `<span class="pill pill-green" style="font-size:0.68rem;">Top Rate</span>` : ""}
             </div>
             <div style="font-size:1.02rem; font-weight:800; color:#86efac; margin:4px 0;">${formatINR(m.modal_price)}/qtl</div>
-            <div style="font-size:0.74rem; color:var(--muted);">Min ${formatINR(m.min_price)} • Max ${formatINR(m.max_price)}<br>Date: ${escapeHtml(m.price_date)} • ${m.is_demo ? "Demo" : "Live"}</div>
+            <div style="font-size:0.74rem; color:var(--muted);">Min ${formatINR(m.min_price)} • Max ${formatINR(m.max_price)}<br>${m.district ? `District: ${escapeHtml(m.district)}<br>` : ""}Date: ${escapeHtml(m.price_date)} • <span style="color:${m.is_demo ? "#fde68a" : "#86efac"};font-weight:700;">${m.is_demo ? "DEMO DATA" : "LIVE DATA"}</span></div>
           </div>`).join("");
         html += `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">${cards}</div>`;
       }
@@ -556,13 +622,18 @@ function initAIAssistantWidget(prefix, languages, onAction = null) {
 
       if (data.data_source && ((data.price_comparison && data.price_comparison.length) || data.forecast_card)) {
         const upd = data.last_updated ? new Date(data.last_updated).toLocaleString() : "";
-        html += `<div style="font-size:0.72rem; color:var(--muted); margin-top:8px;">Source: ${escapeHtml(data.data_source)}${upd ? ` • Updated: ${escapeHtml(upd)}` : ""}</div>`;
+        html += `<div style="font-size:0.72rem; color:var(--muted); margin-top:8px;">Source [${escapeHtml(data.data_mode_label || (data.is_demo_data ? "DEMO DATA" : "LIVE DATA"))}]: ${escapeHtml(data.data_source)}${upd ? ` • Updated: ${escapeHtml(upd)}` : ""}</div>`;
       }
 
       wrap.innerHTML = html;
       chatLog.appendChild(wrap);
       if (hasChart) {
-        renderMarketChart(document.getElementById(chartId), data.historical_series, data.forecast_card ? data.forecast_card.predicted_price : null);
+        renderMarketChart(
+          document.getElementById(chartId),
+          data.historical_series,
+          data.forecast_card ? data.forecast_card.predicted_price : null,
+          Boolean(data.is_demo_data)
+        );
       }
       chatLog.scrollTop = chatLog.scrollHeight;
 
